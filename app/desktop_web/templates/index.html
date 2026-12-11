@@ -1998,6 +1998,16 @@
       showToast('Signed out successfully', 'info');
     }
 
+    // Strict RBAC Allowed Workspaces Matrix (Matches Sidebar + Backend Guards)
+    const ROLE_ALLOWED_VIEWS = {
+      'Store Administrator': ['inventory', 'pos', 'bugs', 'sqc', 'logs', 'client-portal', 'vendor-portal', 'settings'],
+      'Inventory Manager': ['inventory', 'vendor-portal', 'bugs'],
+      'Billing Cashier': ['inventory', 'pos'],
+      'TQM Auditor': ['bugs', 'sqc', 'logs'],
+      'B2B Customer': ['client-portal'],
+      'Supplier': ['vendor-portal'],
+    };
+
     // =========================================================================
     // ROLE-BASED ACCESS CONTROL (RBAC) UI ADAPTATION (6 ROLES)
     // =========================================================================
@@ -2037,7 +2047,7 @@
       document.getElementById('sidebar-user-name').textContent = currentUser.username;
       document.getElementById('sidebar-role-indicator').textContent = role;
 
-      // 3. Dynamic Sidebar & Controls Visibility
+      // 3. Dynamic Sidebar & Controls Visibility (Strict Role Matrix)
       const navInv = document.getElementById('nav-inventory');
       const navPos = document.getElementById('nav-pos');
       const navBugs = document.getElementById('nav-bugs');
@@ -2059,16 +2069,19 @@
       const kpiRibbon = document.getElementById('kpi-ribbon');
       const kpiBugsCard = document.getElementById('kpi-card-bugs');
 
-      // Reset all optional navs & controls to hidden before enabling per-role
+      // Reset all nav items & action controls before enabling per-role
       [navInv, navPos, navBugs, navSqc, navLogs, navClient, navVendor, navSettings].forEach(el => el && el.classList.add('hidden'));
       [btnAdd, btnGrn, btnExport, btnExportAudit, btnClearBugs, btnClearLogs, staffPanel, dangerZone].forEach(el => el && el.classList.add('hidden'));
 
       if (role === 'Store Administrator') {
+        // Show ALL 8 workspaces
         navInv.classList.remove('hidden');
         navPos.classList.remove('hidden');
         navBugs.classList.remove('hidden');
         navSqc.classList.remove('hidden');
         navLogs.classList.remove('hidden');
+        navClient.classList.remove('hidden');
+        navVendor.classList.remove('hidden');
         navSettings.classList.remove('hidden');
         invLabel.textContent = "Inventory Master";
 
@@ -2085,10 +2098,10 @@
         switchView('inventory');
 
       } else if (role === 'Inventory Manager') {
+        // Show ONLY: Inventory Master, Vendor Supply Portal, Defect Tracker
         navInv.classList.remove('hidden');
+        navVendor.classList.remove('hidden');
         navBugs.classList.remove('hidden');
-        navSqc.classList.remove('hidden');
-        navLogs.classList.remove('hidden');
         invLabel.textContent = "Inventory Master";
 
         btnAdd.classList.remove('hidden');
@@ -2100,6 +2113,7 @@
         switchView('inventory');
 
       } else if (role === 'Billing Cashier') {
+        // Show ONLY: Catalog (Read-Only) and POS / Express Billing
         navInv.classList.remove('hidden');
         navPos.classList.remove('hidden');
         invLabel.textContent = "Catalog (Read-Only)";
@@ -2109,20 +2123,23 @@
         switchView('pos');
 
       } else if (role === 'TQM Auditor') {
-        navSqc.classList.remove('hidden');
+        // Show ONLY: Defect Tracker, SQC & Pareto Analytics, Live Audit Console (Read-Only)
         navBugs.classList.remove('hidden');
+        navSqc.classList.remove('hidden');
         navLogs.classList.remove('hidden');
 
         btnExportAudit.classList.remove('hidden');
         kpiRibbon.classList.add('hidden');
-        switchView('sqc');
+        switchView('bugs');
 
       } else if (role === 'B2B Customer') {
+        // Show ONLY: Client Portal
         navClient.classList.remove('hidden');
         kpiRibbon.classList.add('hidden');
         switchView('client-portal');
 
       } else if (role === 'Supplier') {
+        // Show ONLY: Vendor Supply Portal
         navVendor.classList.remove('hidden');
         kpiRibbon.classList.add('hidden');
         switchView('vendor-portal');
@@ -2496,9 +2513,9 @@
       const tasks = [];
 
       if (role === 'Store Administrator') {
-        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory());
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory(), loadClientPortal(), loadVendorPortal());
       } else if (role === 'Inventory Manager') {
-        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadSqcAnalytics(), loadVendorsDirectory());
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadVendorsDirectory(), loadVendorPortal());
       } else if (role === 'Billing Cashier') {
         tasks.push(loadInventory(), loadStats(), loadPosHistory(), loadCustomersDirectory());
       } else if (role === 'TQM Auditor') {
@@ -3402,7 +3419,7 @@
     // SYSTEM AUDIT CONSOLE
     // =========================================================================
     async function loadLogs() {
-      if (!currentUser || !['Store Administrator', 'Inventory Manager', 'TQM Auditor'].includes(currentUser.role)) return;
+      if (!currentUser || !['Store Administrator', 'TQM Auditor'].includes(currentUser.role)) return;
       try {
         const res = await fetch('/api/logs');
         const data = await res.json();
@@ -3449,7 +3466,7 @@
     // ROLE 4: SQC & PARETO ANALYTICS (TQM AUDITOR)
     // =========================================================================
     async function loadSqcAnalytics() {
-      if (!currentUser || !['Store Administrator', 'Inventory Manager', 'TQM Auditor'].includes(currentUser.role)) return;
+      if (!currentUser || !['Store Administrator', 'TQM Auditor'].includes(currentUser.role)) return;
       try {
         const res = await fetch('/api/analytics/sqc');
         const data = await res.json();
@@ -3508,7 +3525,7 @@
     // ROLE 5: B2B WHOLESALE CLIENT PORTAL
     // =========================================================================
     async function loadClientPortal() {
-      if (!currentUser || currentUser.role !== 'B2B Customer') return;
+      if (!currentUser || !['B2B Customer', 'Store Administrator'].includes(currentUser.role)) return;
       try {
         const [catRes, invRes] = await Promise.all([
           fetch('/api/customer/catalog'),
@@ -3618,7 +3635,7 @@
     // ROLE 6: SUPPLIER / VENDOR SUPPLY PORTAL
     // =========================================================================
     async function loadVendorPortal() {
-      if (!currentUser || currentUser.role !== 'Supplier') return;
+      if (!currentUser || !['Supplier', 'Inventory Manager', 'Store Administrator'].includes(currentUser.role)) return;
       try {
         const [repRes, grnRes] = await Promise.all([
           fetch('/api/vendor/replenishment'),
@@ -3697,9 +3714,23 @@
     }
 
     // =========================================================================
-    // NAVIGATION SWITCHER (WITH REAL-TIME DB RE-QUERY)
+    // NAVIGATION SWITCHER (WITH STRICT POKA-YOKE ROUTE GUARD & DB RE-QUERY)
     // =========================================================================
     function switchView(viewName) {
+      if (currentUser) {
+        const role = currentUser.role || 'Store Administrator';
+        const allowed = ROLE_ALLOWED_VIEWS[role] || [];
+        if (!allowed.includes(viewName)) {
+          showToast(`Access Denied (403 Forbidden): Role '${role}' cannot open '${viewName}'.`, 'error');
+          fetch('/api/security/unauthorized-view', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({view: viewName})
+          }).catch(() => {});
+          return false;
+        }
+      }
+
       ['inventory', 'pos', 'bugs', 'sqc', 'logs', 'client-portal', 'vendor-portal', 'settings'].forEach(v => {
         const viewEl = document.getElementById(`view-${v}`);
         if (viewEl) viewEl.classList.add('hidden');
@@ -3736,6 +3767,7 @@
       } else if (viewName === 'settings') {
         loadStaffList();
       }
+      return true;
     }
 
     // Modal Helpers

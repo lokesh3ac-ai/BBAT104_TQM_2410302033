@@ -161,7 +161,7 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         self.assertEqual(res_staff_login2.status_code, 200)
 
     def test_inventory_manager_permissions_and_restrictions(self):
-        """Inventory Manager can manage inventory and GRN inwarding, but cannot access staff or clear logs."""
+        """Inventory Manager can manage inventory, GRNs, Vendor Supply & Defect Tracker, but is blocked from logs, SQC, POS, Client Portal, and Staff."""
         client = app.test_client()
         client.post("/api/auth/login", json={
             "username": DEFAULT_DEMO_MANAGER,
@@ -188,10 +188,18 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         self.assertEqual(res_grn.status_code, 200)
         self.assertEqual(res_grn.get_json()["new_stock"], 25)
 
+        # Allowed workspaces: Vendor Supply Portal & Defect Tracker
+        self.assertEqual(client.get("/api/vendor/replenishment").status_code, 200)
+        self.assertEqual(client.get("/api/vendor/grns").status_code, 200)
+        self.assertEqual(client.get("/api/bugs").status_code, 200)
+
+        # Strictly blocked: Staff, Settings/Delete, Logs, SQC Analytics, POS, Client Portal -> 403 Forbidden
         self.assertEqual(client.get("/api/staff").status_code, 403)
+        self.assertEqual(client.get("/api/logs").status_code, 403)
         self.assertEqual(client.post("/api/logs/clear").status_code, 403)
+        self.assertEqual(client.get("/api/analytics/sqc").status_code, 403)
+        self.assertEqual(client.get("/api/pos/history").status_code, 403)
         self.assertEqual(client.post("/api/auth/delete-account", json={"password": DEFAULT_DEMO_MANAGER_PW}).status_code, 403)
-        self.assertEqual(client.get("/api/vendor/replenishment").status_code, 403)
         self.assertEqual(client.get("/api/customer/invoices").status_code, 403)
 
     def test_billing_cashier_pos_and_restrictions(self):
@@ -309,7 +317,9 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         res_foreign = client.get(f"/api/customer/receipt/{foreign_inv}")
         self.assertEqual(res_foreign.status_code, 403)
 
-        # Blocked internal routes
+        # Blocked internal routes (including raw /api/inventory and /api/stats)
+        self.assertEqual(client.get("/api/inventory").status_code, 403)
+        self.assertEqual(client.get("/api/stats").status_code, 403)
         self.assertEqual(client.get("/api/bugs").status_code, 403)
         self.assertEqual(client.get("/api/logs").status_code, 403)
         self.assertEqual(client.get("/api/inventory/grn/history").status_code, 403)
@@ -347,6 +357,7 @@ class TestRoleBasedAccessControl(unittest.TestCase):
 
         # Blocked internal & mutation routes
         self.assertEqual(vendor.get("/api/inventory").status_code, 403)
+        self.assertEqual(vendor.get("/api/stats").status_code, 403)
         self.assertEqual(vendor.get("/api/pos/history").status_code, 403)
         self.assertEqual(vendor.get("/api/bugs").status_code, 403)
         self.assertEqual(vendor.post("/api/inventory/grn", json={"sku": "SKU-1003", "supplier_name": PRIMARY_VENDOR_NAME, "received_qty": 10, "unit_cost": 100}).status_code, 403)
@@ -419,6 +430,54 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         })
         self.assertEqual(res_checkout.status_code, 400)
         self.assertIn("insufficient stock", res_checkout.get_json()["message"].lower())
+
+    def test_strict_sidebar_matrix_and_unauthorized_view_guard(self):
+        """Verify Store Administrator accesses all 8 workspaces, UI guard defines strict matrix, and direct blocked navigation returns 403 & logs event."""
+        admin = app.test_client()
+        admin.post("/api/auth/login", json={
+            "username": DEFAULT_DEMO_ADMIN,
+            "password": DEFAULT_DEMO_ADMIN_PW
+        })
+
+        # Store Administrator must have unrestricted backend access across all 8 workspace APIs
+        for ep in (
+            "/api/inventory",
+            "/api/pos/history",
+            "/api/bugs",
+            "/api/analytics/sqc",
+            "/api/logs",
+            "/api/customer/catalog",
+            "/api/customer/invoices",
+            "/api/vendor/replenishment",
+            "/api/vendor/grns",
+            "/api/staff",
+        ):
+            self.assertEqual(admin.get(ep).status_code, 200, f"Admin blocked from {ep}")
+
+        # Verify UI template contains strict sidebar matrix and automatic default landing tabs
+        html = admin.get("/").get_data(as_text=True)
+        self.assertIn("'Inventory Manager': ['inventory', 'vendor-portal', 'bugs']", html)
+        self.assertIn("'Billing Cashier': ['inventory', 'pos']", html)
+        self.assertIn("'TQM Auditor': ['bugs', 'sqc', 'logs']", html)
+        self.assertIn("'B2B Customer': ['client-portal']", html)
+        self.assertIn("'Supplier': ['vendor-portal']", html)
+        self.assertIn("switchView('bugs')", html)
+        self.assertIn("switchView('pos')", html)
+        self.assertIn("switchView('client-portal')", html)
+        self.assertIn("switchView('vendor-portal')", html)
+
+        # Direct unauthorized workspace navigation probe returns 403 & writes to system_errors.log
+        cashier = app.test_client()
+        cashier.post("/api/auth/login", json={
+            "username": DEFAULT_DEMO_CASHIER,
+            "password": DEFAULT_DEMO_CASHIER_PW
+        })
+        res_guard = cashier.post("/api/security/unauthorized-view", json={"view": "settings"})
+        self.assertEqual(res_guard.status_code, 403)
+        self.assertIn("403 Forbidden", res_guard.get_json()["message"])
+
+        logs_data = admin.get("/api/logs").get_json()["logs"]
+        self.assertTrue(any("cashier1" in line and "settings" in line and "403 Forbidden" in line for line in logs_data))
 
 
 if __name__ == "__main__":

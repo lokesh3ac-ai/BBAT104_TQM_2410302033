@@ -288,7 +288,7 @@ def api_delete_staff(staff_id):
 # INVENTORY REST APIS
 # =============================================================================
 @app.route("/api/inventory", methods=["GET"])
-@require_roles("Store Administrator", "Inventory Manager", "Billing Cashier", "B2B Customer")
+@require_roles("Store Administrator", "Inventory Manager", "Billing Cashier")
 def api_get_inventory():
     user = get_current_user()
     role = user.get("role", "") if user else ""
@@ -870,14 +870,74 @@ def api_customer_catalog():
 
 
 @app.route("/api/customer/invoices", methods=["GET"])
-@require_roles("B2B Customer")
+@require_roles("B2B Customer", "Store Administrator")
 def api_customer_invoices():
-    """Strictly scoped purchase ledger & outstanding balance for the logged-in B2B Customer."""
+    """Strictly scoped purchase ledger for B2B Customer; full store B2B ledger overview for Store Administrator."""
     user = get_current_user()
+    role = user.get("role", "") if user else ""
     tenant_id = get_request_user_id()
     conn = get_connection()
     try:
         cursor = conn.cursor()
+        if role == "Store Administrator":
+            cursor.execute(
+                """
+                SELECT COUNT(*), COALESCE(SUM(credit_limit), 0.0), COALESCE(SUM(outstanding_balance), 0.0)
+                FROM customers
+                WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
+                """,
+                (tenant_id, tenant_id),
+            )
+            c_count, total_limit, total_balance = cursor.fetchone()
+            cursor.execute(
+                """
+                SELECT sale_id, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json, created_at
+                FROM sales
+                WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL)) AND customer_id IS NOT NULL
+                ORDER BY sale_id DESC
+                """,
+                (tenant_id, tenant_id),
+            )
+            rows = cursor.fetchall()
+            invoices = []
+            total_spend = 0.0
+            pending_count = 0
+            for r in rows:
+                amt = float(r[8] or 0.0)
+                p_status = r[4] or "Paid"
+                total_spend += amt
+                if p_status != "Paid":
+                    pending_count += 1
+                invoices.append({
+                    "id": r[0],
+                    "invoice_number": r[1],
+                    "customer_name": r[2],
+                    "payment_method": r[3],
+                    "payment_status": p_status,
+                    "subtotal": r[5],
+                    "tax": r[6],
+                    "discount": r[7],
+                    "total_amount": amt,
+                    "items": json.loads(r[9]) if r[9] else [],
+                    "created_at": r[10],
+                })
+            return jsonify({
+                "success": True,
+                "customer": {
+                    "customer_id": 0,
+                    "name": f"All B2B Accounts ({c_count or 0})",
+                    "company_name": f"{user.get('store_name') or 'Store'} B2B Ledger",
+                    "email": "Admin Governance View",
+                    "phone": "",
+                    "credit_limit": float(total_limit or 0.0),
+                    "outstanding_balance": float(total_balance or 0.0),
+                    "total_spend": round(total_spend, 2),
+                    "order_count": len(invoices),
+                    "pending_count": pending_count,
+                },
+                "invoices": invoices,
+            })
+
         cursor.execute(
             """
             SELECT customer_id, name, company_name, email, phone, credit_limit, outstanding_balance
@@ -946,33 +1006,38 @@ def api_customer_invoices():
 
 
 @app.route("/api/customer/receipt/<invoice_number>", methods=["GET"])
-@require_roles("B2B Customer")
+@require_roles("B2B Customer", "Store Administrator")
 def api_customer_receipt(invoice_number):
-    """Returns receipt only if it belongs to the authenticated B2B customer."""
+    """Returns receipt if it belongs to the authenticated B2B customer (or store tenant for Store Administrator)."""
     user = get_current_user()
+    role = user.get("role", "") if user else ""
     tenant_id = get_request_user_id()
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT customer_id FROM customers WHERE login_user_id = ? LIMIT 1", (user["id"],))
-        crow = cursor.fetchone()
-        if not crow:
-            return jsonify({"success": False, "message": "Customer profile not found."}), 404
-        cust_id = crow[0]
+        cust_id = None
+        if role == "B2B Customer":
+            cursor.execute("SELECT customer_id FROM customers WHERE login_user_id = ? LIMIT 1", (user["id"],))
+            crow = cursor.fetchone()
+            if not crow:
+                return jsonify({"success": False, "message": "Customer profile not found."}), 404
+            cust_id = crow[0]
 
         cursor.execute(
             """
             SELECT sale_id, cashier_username, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json, created_at, customer_id
             FROM sales
-            WHERE invoice_number = ? AND user_id = ?
+            WHERE invoice_number = ? AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
             """,
-            (invoice_number, tenant_id),
+            (invoice_number, tenant_id, tenant_id),
         )
         r = cursor.fetchone()
         if not r:
             return jsonify({"success": False, "message": f"Invoice '{invoice_number}' not found."}), 404
-        if r[12] != cust_id:
-            log_system_error("RBACGuard", f"403 Forbidden: B2B Customer '{user.get('username')}' attempted to view foreign invoice {invoice_number}")
+        if role == "B2B Customer" and r[12] != cust_id:
+            audit_detail = f"B2B Customer '{user.get('username')}' attempted to view foreign invoice {invoice_number}"
+            log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
+            log_bug_to_db("RBACGuard", "UnauthorizedInvoiceAccess", 4, audit_detail)
             return jsonify({"success": False, "message": "Access Denied (403 Forbidden): Invoice belongs to another customer."}), 403
 
         return jsonify({
@@ -1000,17 +1065,81 @@ def api_customer_receipt(invoice_number):
 # ROLE 6: SUPPLIER / VENDOR PORTAL APIS
 # =============================================================================
 @app.route("/api/vendor/replenishment", methods=["GET"])
-@require_roles("Supplier")
+@require_roles("Supplier", "Inventory Manager", "Store Administrator")
 def api_vendor_replenishment():
     """
-    Returns live replenishment alerts and supplied SKUs scoped strictly to the logged-in Supplier.
-    Excludes retail selling prices and other vendors' catalog items.
+    Returns live replenishment alerts and supplied SKUs:
+    - Strictly scoped to logged-in Supplier (no retail prices or other vendors).
+    - Full vendor supply overview for Store Administrator and Inventory Manager.
     """
     user = get_current_user()
+    role = user.get("role", "") if user else ""
     tenant_id = get_request_user_id()
     conn = get_connection()
     try:
         cursor = conn.cursor()
+        if role in ("Store Administrator", "Inventory Manager"):
+            cursor.execute(
+                """
+                SELECT COUNT(*), GROUP_CONCAT(vendor_name, ', ')
+                FROM vendors
+                WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
+                """,
+                (tenant_id, tenant_id),
+            )
+            v_cnt, v_names = cursor.fetchone()
+            cursor.execute(
+                """
+                SELECT item_id, sku, name, category, quantity, reorder_level, created_at, COALESCE(supplier_name, '')
+                FROM items
+                WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
+                ORDER BY (quantity <= reorder_level) DESC, quantity ASC, sku ASC
+                """,
+                (tenant_id, tenant_id),
+            )
+            rows = cursor.fetchall()
+            supplied_items = []
+            low_stock_alerts = []
+            for r in rows:
+                qty = int(r[4])
+                reorder = int(r[5])
+                needs_replenish = qty <= reorder
+                status = "Out of Stock" if qty == 0 else ("Low Stock - Replenish" if needs_replenish else "Healthy")
+                item_entry = {
+                    "id": r[0],
+                    "sku": r[1],
+                    "name": r[2],
+                    "category": r[3],
+                    "quantity": qty,
+                    "reorder_level": reorder,
+                    "deficit": max(0, (reorder * 2) - qty) if needs_replenish else 0,
+                    "needs_replenishment": needs_replenish,
+                    "status": status,
+                    "supplier_name": r[7] or "Unassigned",
+                    "updated_at": r[6],
+                }
+                supplied_items.append(item_entry)
+                if needs_replenish:
+                    low_stock_alerts.append(item_entry)
+
+            return jsonify({
+                "success": True,
+                "vendor": {
+                    "vendor_id": 0,
+                    "vendor_name": f"All Store Vendors ({v_cnt or 0})",
+                    "contact_person": user.get("username", "Manager"),
+                    "email": "",
+                    "phone": "",
+                    "supplied_categories": v_names or "All Categories",
+                },
+                "low_stock_alerts": low_stock_alerts,
+                "supplied_items": supplied_items,
+                "counts": {
+                    "total_supplied": len(supplied_items),
+                    "alerts_count": len(low_stock_alerts),
+                },
+            })
+
         cursor.execute(
             """
             SELECT vendor_id, vendor_name, contact_person, email, phone, supplied_categories
@@ -1087,29 +1216,42 @@ def api_vendor_replenishment():
 
 
 @app.route("/api/vendor/grns", methods=["GET"])
-@require_roles("Supplier")
+@require_roles("Supplier", "Inventory Manager", "Store Administrator")
 def api_vendor_grns():
-    """Returns confirmed Goods Receipt Notes (GRNs) strictly for the logged-in vendor."""
+    """Returns confirmed Goods Receipt Notes (GRNs) strictly for the vendor, or all store GRNs for Admin/Manager."""
     user = get_current_user()
+    role = user.get("role", "") if user else ""
     tenant_id = get_request_user_id()
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT vendor_id, vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
-        vrow = cursor.fetchone()
-        if not vrow:
-            return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
-        v_name = vrow[1]
+        if role in ("Store Administrator", "Inventory Manager"):
+            v_name = "All Store Vendors"
+            cursor.execute(
+                """
+                SELECT grn_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by, received_at
+                FROM goods_receipts
+                WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
+                ORDER BY grn_id DESC
+                """,
+                (tenant_id, tenant_id),
+            )
+        else:
+            cursor.execute("SELECT vendor_id, vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
+            vrow = cursor.fetchone()
+            if not vrow:
+                return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
+            v_name = vrow[1]
 
-        cursor.execute(
-            """
-            SELECT grn_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by, received_at
-            FROM goods_receipts
-            WHERE user_id = ? AND supplier_name = ? COLLATE NOCASE
-            ORDER BY grn_id DESC
-            """,
-            (tenant_id, v_name),
-        )
+            cursor.execute(
+                """
+                SELECT grn_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by, received_at
+                FROM goods_receipts
+                WHERE user_id = ? AND supplier_name = ? COLLATE NOCASE
+                ORDER BY grn_id DESC
+                """,
+                (tenant_id, v_name),
+            )
         rows = cursor.fetchall()
         grns = []
         total_units = 0
@@ -1150,7 +1292,7 @@ def api_vendor_grns():
 # ROLE 4: SQC & PARETO ANALYTICS + COMPLIANCE AUDIT EXPORT APIS
 # =============================================================================
 @app.route("/api/analytics/sqc", methods=["GET"])
-@require_roles("Store Administrator", "TQM Auditor", "Inventory Manager")
+@require_roles("Store Administrator", "TQM Auditor")
 def api_sqc_analytics():
     """Computes SQC & Pareto 80/20 defect breakdown and Poka-Yoke audit compliance metrics."""
     user_id = get_request_user_id()
@@ -1399,6 +1541,7 @@ def api_clear_resolved_bugs():
 # STATS APIS
 # =============================================================================
 @app.route("/api/stats", methods=["GET"])
+@require_roles("Store Administrator", "Inventory Manager", "Billing Cashier", "TQM Auditor")
 def api_get_stats():
     user = get_current_user()
     role = user.get("role", "Store Administrator") if user else "Store Administrator"
@@ -1448,7 +1591,7 @@ def api_get_stats():
 # LOGS & EXPORT APIS
 # =============================================================================
 @app.route("/api/logs", methods=["GET"])
-@require_roles("Store Administrator", "Inventory Manager", "TQM Auditor")
+@require_roles("Store Administrator", "TQM Auditor")
 def api_get_logs():
     log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "logs", "system_errors.log")
     if os.path.exists(log_path):
@@ -1488,6 +1631,24 @@ def api_export_csv():
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment;filename=Inventory_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"},
     )
+
+
+@app.route("/api/security/unauthorized-view", methods=["POST"])
+def api_security_unauthorized_view():
+    """Logs unauthorized UI workspace navigation attempts from browser console/direct route and returns HTTP 403."""
+    user = get_current_user()
+    if not user:
+        return jsonify({"success": False, "message": "Authentication required."}), 401
+    data = request.json or {}
+    target_view = str(data.get("view", "unknown")).strip()
+    role = user.get("role", "Unknown")
+    audit_detail = f"User '{user.get('username')}' (Role: {role}) blocked from direct UI navigation to '{target_view}'"
+    log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
+    log_bug_to_db("RBACGuard", "UnauthorizedViewNavigation", 4, audit_detail)
+    return jsonify({
+        "success": False,
+        "message": f"Access Denied (403 Forbidden): Role '{role}' is not authorized to access '{target_view}'."
+    }), 403
 
 
 def run_server(port=5000):
