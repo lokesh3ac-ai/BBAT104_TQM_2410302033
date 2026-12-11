@@ -21,12 +21,15 @@ from app.inventory_logic import (
 )
 from app.bug_tracker import (
     get_all_bugs,
+    get_bug_by_id,
+    classify_defect_tqm,
     update_bug_status,
     delete_bug,
     clear_resolved_bugs,
     get_bug_statistics,
     log_bug_to_db,
     log_system_error,
+    log_audit_event,
 )
 from app.database import get_connection, VALID_ROLES
 from app.auth import (
@@ -1111,6 +1114,138 @@ def api_customer_receipt(invoice_number):
         conn.close()
 
 
+@app.route("/api/customer/product/<sku>", methods=["GET"])
+@require_roles("B2B Customer", "Store Administrator")
+def api_customer_product_detail(sku):
+    """Returns B2B-safe product specification, live stock availability, and customer purchase history for the SKU."""
+    user = get_current_user()
+    role = user.get("role", "") if user else ""
+    tenant_id = get_request_user_id()
+    sku_clean = str(sku).strip()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at
+            FROM items
+            WHERE UPPER(sku) = UPPER(?) AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (sku_clean, tenant_id, tenant_id),
+        )
+        irow = cursor.fetchone()
+        if not irow:
+            return jsonify({"success": False, "message": f"Product '{sku_clean}' not found in catalog."}), 404
+
+        item_id, item_sku, name, cat, qty, unit_price, reorder, created_at = irow
+        qty = int(qty)
+        reorder = int(reorder)
+        if qty == 0:
+            availability = "Out of Stock"
+            badge = "danger"
+            reorder_status = "Out of Stock - Replenishment Pending"
+        elif qty <= reorder:
+            availability = "Low Stock"
+            badge = "warning"
+            reorder_status = f"Low Stock Alert (Threshold: {reorder} units)"
+        else:
+            availability = "In Stock"
+            badge = "success"
+            reorder_status = "Healthy Availability (Ready for Dispatch)"
+
+        cust_id = None
+        if role == "B2B Customer":
+            cursor.execute("SELECT customer_id FROM customers WHERE login_user_id = ? LIMIT 1", (user["id"],))
+            crow = cursor.fetchone()
+            if not crow:
+                return jsonify({"success": False, "message": "Customer profile is not linked to this account."}), 404
+            cust_id = crow[0]
+            cursor.execute(
+                """
+                SELECT items_json, created_at
+                FROM sales
+                WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL)) AND customer_id = ?
+                ORDER BY sale_id DESC
+                """,
+                (tenant_id, tenant_id, cust_id),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT items_json, created_at
+                FROM sales
+                WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL)) AND customer_id IS NOT NULL
+                ORDER BY sale_id DESC
+                """,
+                (tenant_id, tenant_id),
+            )
+
+        order_count = 0
+        total_units_ordered = 0
+        total_spent = 0.0
+        last_order_date = None
+        for srow in cursor.fetchall():
+            line_items = json.loads(srow[0]) if srow[0] else []
+            matched_in_sale = False
+            for li in line_items:
+                if str(li.get("sku", "")).strip().upper() == item_sku.upper():
+                    matched_in_sale = True
+                    q = int(li.get("quantity", 0) or 0)
+                    total_units_ordered += q
+                    total_spent += float(li.get("total", q * float(li.get("unit_price", unit_price))) or 0.0)
+            if matched_in_sale:
+                order_count += 1
+                if last_order_date is None:
+                    last_order_date = srow[1]
+
+        return jsonify({
+            "success": True,
+            "product": {
+                "id": item_id,
+                "sku": item_sku,
+                "name": name,
+                "category": cat,
+                "unit_price": float(unit_price),
+                "quantity": qty,
+                "availability": availability,
+                "badge": badge,
+                "reorder_status": reorder_status,
+                "updated_at": created_at,
+            },
+            "purchase_history": {
+                "order_count": order_count,
+                "total_units_ordered": total_units_ordered,
+                "total_spent": round(total_spent, 2),
+                "last_order_date": last_order_date,
+            },
+        })
+    finally:
+        conn.close()
+
+
+@app.route("/api/customer/quote-request", methods=["POST"])
+@require_roles("B2B Customer", "Store Administrator")
+def api_customer_quote_request():
+    """Records a B2B client 'Order Again / Request Quote' inquiry in the audit log."""
+    user = get_current_user()
+    data = request.json or {}
+    sku = str(data.get("sku", "")).strip()
+    requested_qty = int(data.get("requested_qty", 1) or 1)
+    if not sku or requested_qty <= 0:
+        return jsonify({"success": False, "message": "Valid SKU and positive quantity are required."}), 400
+
+    actor = user.get("username", "client") if user else "client"
+    log_audit_event(
+        "CustomerPortal",
+        f"[B2BQuoteRequest] Client '{actor}' requested reorder/quote for {sku} (Qty: {requested_qty} units)."
+    )
+    return jsonify({
+        "success": True,
+        "message": f"Order / Quote request for {sku} ({requested_qty} units) sent to store fulfillment team."
+    })
+
+
 # =============================================================================
 # ROLE 6: SUPPLIER / VENDOR PORTAL APIS
 # =============================================================================
@@ -1338,6 +1473,170 @@ def api_vendor_grns():
         conn.close()
 
 
+@app.route("/api/vendor/item/<sku>", methods=["GET"])
+@require_roles("Supplier", "Inventory Manager", "Store Administrator")
+def api_vendor_item_detail(sku):
+    """Returns vendor-safe stock/replenishment metrics and past GRN supply history for a specific SKU."""
+    user = get_current_user()
+    role = user.get("role", "") if user else ""
+    tenant_id = get_request_user_id()
+    sku_clean = str(sku).strip()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        v_name = None
+        if role == "Supplier":
+            cursor.execute("SELECT vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
+            vrow = cursor.fetchone()
+            if not vrow:
+                return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
+            v_name = vrow[0]
+
+        cursor.execute(
+            """
+            SELECT item_id, sku, name, category, quantity, reorder_level, created_at, COALESCE(supplier_name, '')
+            FROM items
+            WHERE UPPER(sku) = UPPER(?) AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (sku_clean, tenant_id, tenant_id),
+        )
+        irow = cursor.fetchone()
+        if not irow:
+            return jsonify({"success": False, "message": f"Item '{sku_clean}' not found."}), 404
+
+        item_id, item_sku, name, cat, qty, reorder, created_at, item_supplier = irow
+
+        if role == "Supplier":
+            cursor.execute(
+                """
+                SELECT grn_number, supplier_name, received_qty, unit_cost, received_at
+                FROM goods_receipts
+                WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
+                  AND UPPER(sku) = UPPER(?)
+                  AND supplier_name = ? COLLATE NOCASE
+                ORDER BY grn_id DESC
+                """,
+                (tenant_id, tenant_id, item_sku, v_name),
+            )
+            grn_rows = cursor.fetchall()
+            if item_supplier.strip().lower() != v_name.strip().lower() and not grn_rows:
+                audit_detail = f"Supplier '{user.get('username')}' attempted to access non-supplied SKU {item_sku}"
+                log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
+                log_bug_to_db("RBACGuard", "UnauthorizedVendorSKUAccess", 4, audit_detail)
+                return jsonify({"success": False, "message": "Access Denied (403 Forbidden): SKU is not assigned to your vendor account."}), 403
+        else:
+            cursor.execute(
+                """
+                SELECT grn_number, supplier_name, received_qty, unit_cost, received_at
+                FROM goods_receipts
+                WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
+                  AND UPPER(sku) = UPPER(?)
+                ORDER BY grn_id DESC
+                """,
+                (tenant_id, tenant_id, item_sku),
+            )
+            grn_rows = cursor.fetchall()
+
+        qty = int(qty)
+        reorder = int(reorder)
+        needs_replenish = qty <= reorder
+        shortage_qty = max(0, (reorder * 2) - qty) if needs_replenish else 0
+        status = "Out of Stock" if qty == 0 else ("Low Stock - Replenish" if needs_replenish else "Healthy")
+
+        last_grn = grn_rows[0] if grn_rows else None
+        total_supplied_qty = sum(int(r[2] or 0) for r in grn_rows)
+
+        return jsonify({
+            "success": True,
+            "item": {
+                "id": item_id,
+                "sku": item_sku,
+                "name": name,
+                "category": cat,
+                "quantity": qty,
+                "reorder_level": reorder,
+                "shortage_qty": shortage_qty,
+                "needs_replenishment": needs_replenish,
+                "status": status,
+                "supplier_name": item_supplier or v_name or "Unassigned",
+                "updated_at": created_at,
+            },
+            "supply_history": {
+                "grn_count": len(grn_rows),
+                "total_supplied_qty": total_supplied_qty,
+                "last_grn_number": last_grn[0] if last_grn else None,
+                "last_received_qty": int(last_grn[2]) if last_grn else 0,
+                "last_unit_cost": float(last_grn[3]) if last_grn else None,
+                "last_grn_date": last_grn[4] if last_grn else None,
+            },
+        })
+    finally:
+        conn.close()
+
+
+@app.route("/api/vendor/grn/<grn_number>", methods=["GET"])
+@require_roles("Supplier", "Inventory Manager", "Store Administrator")
+def api_vendor_grn_detail(grn_number):
+    """Returns official GRN Audit details scoped by vendor ownership for Supplier role."""
+    user = get_current_user()
+    role = user.get("role", "") if user else ""
+    tenant_id = get_request_user_id()
+    grn_clean = str(grn_number).strip()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        v_name = None
+        if role == "Supplier":
+            cursor.execute("SELECT vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
+            vrow = cursor.fetchone()
+            if not vrow:
+                return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
+            v_name = vrow[0]
+
+        cursor.execute(
+            """
+            SELECT g.grn_id, g.grn_number, g.supplier_name, g.sku, g.received_qty, g.unit_cost, g.inwarded_by, g.received_at,
+                   COALESCE(i.name, ''), COALESCE(i.category, '')
+            FROM goods_receipts g
+            LEFT JOIN items i ON UPPER(i.sku) = UPPER(g.sku) AND (i.user_id = g.user_id OR (i.user_id IS NULL AND g.user_id IS NULL))
+            WHERE UPPER(g.grn_number) = UPPER(?) AND (g.user_id = ? OR (? IS NULL AND g.user_id IS NULL))
+            LIMIT 1
+            """,
+            (grn_clean, tenant_id, tenant_id),
+        )
+        r = cursor.fetchone()
+        if not r:
+            return jsonify({"success": False, "message": f"GRN '{grn_clean}' not found."}), 404
+
+        if role == "Supplier" and str(r[2]).strip().lower() != v_name.strip().lower():
+            audit_detail = f"Supplier '{user.get('username')}' attempted to view foreign GRN {grn_clean}"
+            log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
+            log_bug_to_db("RBACGuard", "UnauthorizedGRNAccess", 4, audit_detail)
+            return jsonify({"success": False, "message": "Access Denied (403 Forbidden): GRN belongs to another supplier."}), 403
+
+        qty = int(r[4])
+        cost = float(r[5])
+        return jsonify({
+            "success": True,
+            "grn": {
+                "id": r[0],
+                "grn_number": r[1],
+                "supplier_name": r[2],
+                "sku": r[3],
+                "item_name": r[8] or r[3],
+                "category": r[9] or "-",
+                "received_qty": qty,
+                "unit_cost": cost,
+                "total_cost": round(qty * cost, 2),
+                "inwarded_by": r[6] or "Warehouse Team",
+                "received_at": r[7],
+            },
+        })
+    finally:
+        conn.close()
+
+
 # =============================================================================
 # ROLE 4: SQC & PARETO ANALYTICS + COMPLIANCE AUDIT EXPORT APIS
 # =============================================================================
@@ -1547,6 +1846,7 @@ def api_get_bugs():
     result = []
     for b in bugs:
         b_id, mod, dtype, sev, desc, status, logged_at = b
+        sqc_category, corrective_action = classify_defect_tqm(mod, dtype, desc)
         result.append({
             "id": b_id,
             "module": mod,
@@ -1555,9 +1855,40 @@ def api_get_bugs():
             "description": desc,
             "status": status,
             "logged_at": logged_at,
+            "sqc_category": sqc_category,
+            "corrective_action": corrective_action,
         })
     stats = get_bug_statistics()
     return jsonify({"success": True, "bugs": result, "stats": stats})
+
+
+@app.route("/api/bugs/<int:bug_id>", methods=["GET"])
+@require_roles("Store Administrator", "Inventory Manager", "TQM Auditor")
+def api_get_bug_detail(bug_id):
+    """Returns full incident diagnostic details + TQM classification for a single defect."""
+    user = get_current_user()
+    role = user.get("role", "") if user else ""
+    b = get_bug_by_id(bug_id)
+    if not b:
+        return jsonify({"success": False, "message": f"Defect #{bug_id} not found."}), 404
+
+    b_id, mod, dtype, sev, desc, status, logged_at = b
+    sqc_category, corrective_action = classify_defect_tqm(mod, dtype, desc)
+    return jsonify({
+        "success": True,
+        "bug": {
+            "id": b_id,
+            "module": mod,
+            "defect_type": dtype,
+            "severity": sev,
+            "description": desc,
+            "status": status,
+            "logged_at": logged_at,
+            "sqc_category": sqc_category,
+            "corrective_action": corrective_action,
+            "can_mutate": role in ("Store Administrator", "Inventory Manager"),
+        },
+    })
 
 
 @app.route("/api/bugs/status", methods=["POST"])

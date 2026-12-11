@@ -664,6 +664,106 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         finally:
             admin.delete(f"/api/inventory/delete/{test_sku}")
 
+    def test_portal_and_defect_deep_link_modals_and_rbac(self):
+        admin = self._login(DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW)
+        manager = self._login(DEFAULT_DEMO_MANAGER, DEFAULT_DEMO_MANAGER_PW)
+        cashier = self._login(DEFAULT_DEMO_CASHIER, DEFAULT_DEMO_CASHIER_PW)
+        auditor = self._login(DEFAULT_DEMO_AUDITOR, DEFAULT_DEMO_AUDITOR_PW)
+        client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
+        vendor = self._login(DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW)
+
+        # 1) HTML modal & interactive handler checks
+        html = admin.get("/").get_data(as_text=True)
+        for token in (
+            "clientProductModal",
+            "vendorSupplyModal",
+            "vendorGrnModal",
+            "bugDetailModal",
+            "openClientProductModal",
+            "openVendorSupplyModal",
+            "openVendorGrnModal",
+            "openBugDetailModal",
+            "requestProductQuote",
+            "cursor-pointer",
+        ):
+            self.assertIn(token, html)
+
+        # 2) Client Portal Deep Link: Product Specification & Purchase History (no supplier/cost/margin leaked)
+        cat = client.get("/api/customer/catalog").get_json()["catalog"]
+        self.assertGreater(len(cat), 0)
+        sample_sku = cat[0]["sku"]
+
+        p_res = client.get(f"/api/customer/product/{sample_sku}")
+        self.assertEqual(p_res.status_code, 200)
+        p_json = p_res.get_json()
+        self.assertEqual(p_json["product"]["sku"], sample_sku)
+        self.assertIn("availability", p_json["product"])
+        self.assertIn("reorder_status", p_json["product"])
+        self.assertNotIn("supplier_name", p_json["product"])
+        self.assertNotIn("unit_cost", p_json["product"])
+        self.assertIn("order_count", p_json["purchase_history"])
+        self.assertIn("last_order_date", p_json["purchase_history"])
+
+        q_res = client.post("/api/customer/quote-request", json={"sku": sample_sku, "requested_qty": 12})
+        self.assertEqual(q_res.status_code, 200)
+        self.assertIn(sample_sku, q_res.get_json()["message"])
+
+        for blocked in (vendor, auditor, cashier, manager):
+            self.assertEqual(blocked.get(f"/api/customer/product/{sample_sku}").status_code, 403)
+
+        # 3) Vendor Supply Portal Deep Links: Supply Detail & GRN Audit + Strict Isolation
+        v_rep = vendor.get("/api/vendor/replenishment").get_json()
+        v_items = v_rep["supplied_items"]
+        self.assertGreater(len(v_items), 0)
+        v_sku = v_items[0]["sku"]
+
+        v_item_res = vendor.get(f"/api/vendor/item/{v_sku}")
+        self.assertEqual(v_item_res.status_code, 200)
+        v_item_json = v_item_res.get_json()
+        self.assertEqual(v_item_json["item"]["sku"], v_sku)
+        self.assertNotIn("unit_price", v_item_json["item"])
+        self.assertIn("last_grn_date", v_item_json["supply_history"])
+
+        v_grns = vendor.get("/api/vendor/grns").get_json()["grns"]
+        self.assertGreater(len(v_grns), 0)
+        grn_num = v_grns[0]["grn_number"]
+        grn_res = vendor.get(f"/api/vendor/grn/{grn_num}")
+        self.assertEqual(grn_res.status_code, 200)
+        grn_json = grn_res.get_json()["grn"]
+        self.assertEqual(grn_json["grn_number"], grn_num)
+        self.assertIn("total_cost", grn_json)
+        self.assertIn("inwarded_by", grn_json)
+
+        # Vendor cannot view another vendor's GRN (403 Forbidden)
+        all_admin_grns = admin.get("/api/vendor/grns").get_json()["grns"]
+        foreign_grns = [g for g in all_admin_grns if g["supplier_name"] != PRIMARY_VENDOR_NAME]
+        if foreign_grns:
+            f_res = vendor.get(f"/api/vendor/grn/{foreign_grns[0]['grn_number']}")
+            self.assertEqual(f_res.status_code, 403)
+
+        for blocked in (client, auditor, cashier):
+            self.assertEqual(blocked.get(f"/api/vendor/item/{v_sku}").status_code, 403)
+            self.assertEqual(blocked.get(f"/api/vendor/grn/{grn_num}").status_code, 403)
+
+        # 4) Defect Tracker Deep Link: Root Cause & TQM Classification + Role-Aware Mutability
+        bugs = admin.get("/api/bugs").get_json()["bugs"]
+        self.assertGreater(len(bugs), 0)
+        bug_id = bugs[0]["id"]
+
+        b_admin = admin.get(f"/api/bugs/{bug_id}").get_json()["bug"]
+        self.assertTrue(b_admin["can_mutate"])
+        self.assertTrue(bool(b_admin["sqc_category"]))
+        self.assertTrue(bool(b_admin["corrective_action"]))
+
+        b_auditor_res = auditor.get(f"/api/bugs/{bug_id}")
+        self.assertEqual(b_auditor_res.status_code, 200)
+        b_auditor = b_auditor_res.get_json()["bug"]
+        self.assertFalse(b_auditor["can_mutate"])
+        self.assertEqual(auditor.post("/api/bugs/status", json={"bug_id": bug_id, "status": "Resolved"}).status_code, 403)
+
+        for blocked in (client, vendor, cashier):
+            self.assertEqual(blocked.get(f"/api/bugs/{bug_id}").status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1623,7 +1623,7 @@
             <span id="receipt-subtotal">₹ 0.00</span>
           </div>
           <div class="flex items-center justify-between text-slate-500">
-            <span>Tax:</span>
+            <span>Tax (GST Split):</span>
             <span id="receipt-tax">₹ 0.00</span>
           </div>
           <div class="flex items-center justify-between text-slate-500">
@@ -1631,11 +1631,11 @@
             <span id="receipt-discount">₹ 0.00</span>
           </div>
           <div class="flex items-center justify-between font-bold text-xs border-t border-slate-300 pt-1">
-            <span>TOTAL PAID:</span>
+            <span>GRAND TOTAL:</span>
             <span id="receipt-grandtotal">₹ 0.00</span>
           </div>
-          <div class="text-[10px] text-slate-500 pt-1 text-center">
-            Payment Mode: <strong id="receipt-paymode">Cash</strong>
+          <div class="text-[10px] text-slate-600 pt-1 text-center">
+            Payment Status: <strong id="receipt-paymode">Paid (Cash)</strong>
           </div>
         </div>
 
@@ -1655,6 +1655,259 @@
         </button>
       </div>
 
+    </div>
+  </div>
+
+  <!-- 5B. CLIENT PORTAL: PRODUCT SPECIFICATION & AVAILABILITY MODAL -->
+  <div id="clientProductModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-close">
+    <div class="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div class="flex items-center space-x-3">
+          <span id="cp-sku" class="px-2.5 py-1 rounded-lg bg-cyan-50 dark:bg-cyan-950 font-mono font-bold text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800 text-xs">SKU-000</span>
+          <div>
+            <h3 id="cp-name" class="text-base font-bold text-slate-900 dark:text-white">Product Specification</h3>
+            <p class="text-[11px] text-slate-500">Live Availability & Client Purchase History</p>
+          </div>
+        </div>
+        <button onclick="closeModal('clientProductModal')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Category</span>
+          <div id="cp-category" class="font-bold text-slate-800 dark:text-white mt-0.5">-</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Wholesale Unit Price</span>
+          <div id="cp-price" class="text-base font-bold font-mono text-slate-900 dark:text-white mt-0.5">₹ 0.00</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Live Stock Status</span>
+          <div id="cp-availability" class="mt-1">-</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Reorder Status</span>
+          <div id="cp-reorder-status" class="font-semibold text-slate-700 dark:text-slate-200 mt-0.5">-</div>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-cyan-50/60 dark:bg-cyan-950/20 border border-cyan-200/80 dark:border-cyan-900 space-y-2 text-xs">
+        <div class="font-bold text-cyan-800 dark:text-cyan-300 flex items-center space-x-1.5">
+          <i data-lucide="history" class="w-3.5 h-3.5"></i>
+          <span>Your Purchase History for This SKU</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <div>
+            <span class="text-[10px] text-slate-500">Previous Orders</span>
+            <div id="cp-order-count" class="font-mono font-bold text-slate-900 dark:text-white">0 times</div>
+          </div>
+          <div>
+            <span class="text-[10px] text-slate-500">Units Purchased</span>
+            <div id="cp-units-ordered" class="font-mono font-bold text-slate-900 dark:text-white">0 units</div>
+          </div>
+          <div>
+            <span class="text-[10px] text-slate-500">Last Order Date</span>
+            <div id="cp-last-order" class="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300">Never</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
+        <button id="cp-quote-btn" onclick="requestProductQuote()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold transition shadow-sm flex items-center space-x-1.5">
+          <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
+          <span>Order Again / Request Quote</span>
+        </button>
+        <button onclick="closeModal('clientProductModal')" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5C. VENDOR PORTAL: SUPPLY & REPLENISHMENT DETAIL MODAL -->
+  <div id="vendorSupplyModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-close">
+    <div class="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div class="flex items-center space-x-3">
+          <span id="vs-sku" class="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950 font-mono font-bold text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800 text-xs">SKU-000</span>
+          <div>
+            <h3 id="vs-name" class="text-base font-bold text-slate-900 dark:text-white">Supply & Replenishment Detail</h3>
+            <p id="vs-category" class="text-[11px] text-slate-500">Category</p>
+          </div>
+        </div>
+        <button onclick="closeModal('vendorSupplyModal')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Current Warehouse Stock</span>
+          <div id="vs-stock" class="text-lg font-bold font-mono text-slate-900 dark:text-white mt-0.5">0 units</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Reorder Limit Threshold</span>
+          <div id="vs-reorder" class="text-lg font-bold font-mono text-slate-700 dark:text-slate-200 mt-0.5">5 units</div>
+        </div>
+        <div class="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900">
+          <span class="text-amber-700 dark:text-amber-400 text-[11px]">Replenishment Needed</span>
+          <div id="vs-shortage" class="text-base font-bold font-mono text-amber-700 dark:text-amber-300 mt-0.5">0 units</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Supply Health Status</span>
+          <div id="vs-status" class="mt-1">-</div>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-900 space-y-2 text-xs">
+        <div class="font-bold text-teal-800 dark:text-teal-300 flex items-center space-x-1.5">
+          <i data-lucide="truck" class="w-3.5 h-3.5"></i>
+          <span>Past Supply History for This SKU</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 pt-1">
+          <div>
+            <span class="text-[10px] text-slate-500">Last GRN Reference & Date</span>
+            <div id="vs-last-grn" class="font-mono font-bold text-slate-900 dark:text-white">No prior GRN</div>
+          </div>
+          <div>
+            <span class="text-[10px] text-slate-500">Last Inwarded Quantity</span>
+            <div id="vs-last-qty" class="font-mono font-bold text-slate-900 dark:text-white">0 units</div>
+          </div>
+          <div>
+            <span class="text-[10px] text-slate-500">Agreed Unit Supply Cost</span>
+            <div id="vs-unit-cost" class="font-mono font-bold text-teal-700 dark:text-teal-400">-</div>
+          </div>
+          <div>
+            <span class="text-[10px] text-slate-500">Cumulative Supplied</span>
+            <div id="vs-total-supplied" class="font-mono font-semibold text-slate-700 dark:text-slate-300">0 units (0 GRNs)</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-2 flex items-center justify-end border-t border-slate-100 dark:border-slate-800">
+        <button onclick="closeModal('vendorSupplyModal')" class="px-4 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5D. VENDOR PORTAL: OFFICIAL GRN AUDIT MODAL -->
+  <div id="vendorGrnModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-close">
+    <div class="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">Official GRN Audit</span>
+            <span id="vgrn-number" class="font-mono font-bold text-sm text-slate-900 dark:text-white">GRN-000</span>
+          </div>
+          <p id="vgrn-timestamp" class="text-[11px] font-mono text-slate-400 mt-1">-</p>
+        </div>
+        <button onclick="closeModal('vendorGrnModal')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Supplier / Vendor</span>
+          <div id="vgrn-supplier" class="font-bold text-slate-900 dark:text-white mt-0.5">-</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Receiving Manager / Admin</span>
+          <div id="vgrn-inwarded-by" class="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">-</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 col-span-2 flex items-center justify-between">
+          <div>
+            <span class="text-slate-400 text-[11px]">Target SKU & Product</span>
+            <div id="vgrn-item-name" class="font-bold text-slate-900 dark:text-white mt-0.5">-</div>
+          </div>
+          <span id="vgrn-sku" class="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-slate-700 font-mono font-bold text-slate-800 dark:text-white">SKU-000</span>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Received Quantity</span>
+          <div id="vgrn-qty" class="text-lg font-bold font-mono text-emerald-600 mt-0.5">+0 units</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Batch Unit Cost</span>
+          <div id="vgrn-unit-cost" class="text-lg font-bold font-mono text-slate-900 dark:text-white mt-0.5">₹ 0.00</div>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 flex items-center justify-between">
+        <span class="text-xs font-bold text-teal-800 dark:text-teal-300">Total Confirmed Batch Value</span>
+        <span id="vgrn-total-cost" class="text-lg font-bold font-mono text-teal-700 dark:text-teal-300">₹ 0.00</span>
+      </div>
+
+      <div class="pt-2 flex items-center justify-end border-t border-slate-100 dark:border-slate-800">
+        <button onclick="closeModal('vendorGrnModal')" class="px-4 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5E. DEFECT TRACKER: ROOT CAUSE & INCIDENT DIAGNOSTIC MODAL -->
+  <div id="bugDetailModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-close">
+    <div class="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <span id="bugd-id" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 text-xs">#0</span>
+          <div>
+            <h3 id="bugd-type" class="text-base font-bold text-slate-900 dark:text-white">Incident Diagnostics</h3>
+            <p id="bugd-timestamp" class="text-[11px] font-mono text-slate-400">-</p>
+          </div>
+        </div>
+        <button onclick="closeModal('bugDetailModal')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Module Origin</span>
+          <div id="bugd-module" class="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">-</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Severity Rating</span>
+          <div id="bugd-severity" class="mt-1">-</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+          <span class="text-slate-400 text-[11px]">Current Status</span>
+          <div id="bugd-status" class="mt-1">-</div>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900 space-y-1.5 text-xs">
+        <div class="font-bold text-rose-800 dark:text-rose-300">Full Error Stack / Poka-Yoke Trigger Details</div>
+        <div id="bugd-description" class="font-mono text-[11px] text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words bg-white/80 dark:bg-slate-900/60 p-2.5 rounded-lg border border-rose-200/60 dark:border-rose-900/50">-</div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900 space-y-2 text-xs">
+        <div class="font-bold text-amber-800 dark:text-amber-300 flex items-center space-x-1.5">
+          <i data-lucide="shield-check" class="w-4 h-4"></i>
+          <span>TQM & SQC Pareto Classification</span>
+        </div>
+        <div>
+          <span class="text-[10px] text-slate-500 uppercase font-semibold">Suggested SQC Category (80/20 Mapping)</span>
+          <div id="bugd-sqc" class="font-bold text-slate-900 dark:text-white mt-0.5">-</div>
+        </div>
+        <div>
+          <span class="text-[10px] text-slate-500 uppercase font-semibold">Recommended Poka-Yoke Corrective Action</span>
+          <div id="bugd-corrective" class="text-slate-700 dark:text-slate-300 mt-0.5">-</div>
+        </div>
+      </div>
+
+      <div class="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
+        <div id="bugd-controls" class="flex items-center space-x-2">
+          <!-- Role-aware status actions or Audit View Only badge injected via JS -->
+        </div>
+        <button onclick="closeModal('bugDetailModal')" class="px-4 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold">
+          Close
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1742,6 +1995,8 @@
     let editOriginalQty = 0;
     let currentUser = null;
     let selectedDetailItem = null;
+    let selectedClientProductSku = null;
+    let selectedBugId = null;
 
     document.addEventListener("DOMContentLoaded", () => {
       // Clear inputs strictly on initial launch
@@ -1760,6 +2015,16 @@
       if (ro) ro.value = '';
       if (lr) lr.checked = false;
       clearAuthErrors();
+
+      // Allow clicking dark backdrop outside detail modals to close cleanly without resetting filters
+      ['itemDetailModal', 'receiptModal', 'clientProductModal', 'vendorSupplyModal', 'vendorGrnModal', 'bugDetailModal'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('click', (e) => {
+            if (e.target === el) closeModal(id);
+          });
+        }
+      });
 
       lucide.createIcons();
       initTheme();
@@ -3054,28 +3319,33 @@
     function displayReceipt(sale) {
       document.getElementById('receipt-store-title').textContent = (currentUser?.store_name || 'INVENTORY MANAGEMENT SYSTEM').toUpperCase();
       document.getElementById('receipt-invoice-num').textContent = sale.invoice_number;
-      document.getElementById('receipt-datetime').textContent = sale.date || new Date().toLocaleString();
-      document.getElementById('receipt-customer').textContent = sale.customer_name;
-      document.getElementById('receipt-cashier').textContent = sale.cashier;
-      document.getElementById('receipt-paymode').textContent = sale.payment_method;
+      document.getElementById('receipt-datetime').textContent = sale.created_at || sale.date || new Date().toLocaleString();
+      document.getElementById('receipt-customer').textContent = sale.customer_name || '-';
+      document.getElementById('receipt-cashier').textContent = sale.cashier || 'POS System';
+      const pStatus = sale.payment_status || 'Paid';
+      const pMethod = sale.payment_method || 'Cash';
+      document.getElementById('receipt-paymode').textContent = `${pStatus} (${pMethod})`;
 
       const tbody = document.getElementById('receipt-items-body');
       tbody.innerHTML = '';
-      sale.items.forEach(it => {
+      (sale.items || []).forEach(it => {
         const tr = document.createElement('tr');
+        const skuTag = it.sku ? `<span class="text-[9px] font-bold text-slate-400 mr-1">[${it.sku}]</span>` : '';
+        const unitPrice = Number(it.unit_price || 0);
+        const lineTotal = Number(it.total || (unitPrice * Number(it.quantity || 0)));
         tr.innerHTML = `
-          <td class="py-1">${it.name}</td>
+          <td class="py-1">${skuTag}${it.name || '-'}</td>
           <td class="py-1 text-center">${it.quantity}</td>
-          <td class="py-1 text-right">₹ ${it.unit_price.toFixed(2)}</td>
-          <td class="py-1 text-right font-bold">₹ ${it.total.toFixed(2)}</td>
+          <td class="py-1 text-right">₹ ${unitPrice.toFixed(2)}</td>
+          <td class="py-1 text-right font-bold">₹ ${lineTotal.toFixed(2)}</td>
         `;
         tbody.appendChild(tr);
       });
 
-      document.getElementById('receipt-subtotal').textContent = `₹ ${sale.subtotal.toFixed(2)}`;
-      document.getElementById('receipt-tax').textContent = `₹ ${sale.tax.toFixed(2)}`;
-      document.getElementById('receipt-discount').textContent = `₹ ${sale.discount.toFixed(2)}`;
-      document.getElementById('receipt-grandtotal').textContent = `₹ ${sale.total_amount.toFixed(2)}`;
+      document.getElementById('receipt-subtotal').textContent = `₹ ${Number(sale.subtotal || 0).toFixed(2)}`;
+      document.getElementById('receipt-tax').textContent = `₹ ${Number(sale.tax || 0).toFixed(2)}`;
+      document.getElementById('receipt-discount').textContent = `₹ ${Number(sale.discount || 0).toFixed(2)}`;
+      document.getElementById('receipt-grandtotal').textContent = `₹ ${Number(sale.total_amount || 0).toFixed(2)}`;
 
       openModal('receiptModal');
     }
@@ -3614,7 +3884,8 @@
 
       filtered.forEach(b => {
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+        tr.className = 'cursor-pointer hover:bg-amber-50/40 dark:hover:bg-slate-800/70 transition';
+        tr.onclick = () => openBugDetailModal(b.id);
 
         const sevBadge = b.severity >= 4
           ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900">🔥 Sev ${b.severity}</span>`
@@ -3632,9 +3903,9 @@
         const actionsMarkup = isAuditor
           ? `<span class="text-[10px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold border border-amber-200 dark:border-amber-800">Read-Only Audit</span>`
           : `<div class="flex items-center justify-center space-x-1">
-              ${b.status !== 'In-Progress' ? `<button onclick="updateBugStatus(${b.id}, 'In-Progress')" class="px-2 py-1 rounded bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-[10px] font-medium border border-blue-200" title="Mark In-Progress">In-Prog</button>` : ''}
-              ${b.status !== 'Resolved' ? `<button onclick="updateBugStatus(${b.id}, 'Resolved')" class="px-2 py-1 rounded bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium border border-emerald-200" title="Mark Resolved">Resolve</button>` : ''}
-              ${b.status === 'Resolved' ? `<button onclick="updateBugStatus(${b.id}, 'Open')" class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-[10px] font-medium border border-slate-200" title="Reopen">Reopen</button>` : ''}
+              ${b.status !== 'In-Progress' ? `<button onclick="event.stopPropagation(); updateBugStatus(${b.id}, 'In-Progress')" class="px-2 py-1 rounded bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-[10px] font-medium border border-blue-200" title="Mark In-Progress">In-Prog</button>` : ''}
+              ${b.status !== 'Resolved' ? `<button onclick="event.stopPropagation(); updateBugStatus(${b.id}, 'Resolved')" class="px-2 py-1 rounded bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium border border-emerald-200" title="Mark Resolved">Resolve</button>` : ''}
+              ${b.status === 'Resolved' ? `<button onclick="event.stopPropagation(); updateBugStatus(${b.id}, 'Open')" class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-[10px] font-medium border border-slate-200" title="Reopen">Reopen</button>` : ''}
             </div>`;
 
         tr.innerHTML = `
@@ -3650,6 +3921,72 @@
         tbody.appendChild(tr);
       });
       lucide.createIcons();
+    }
+
+    async function openBugDetailModal(bugId) {
+      selectedBugId = bugId;
+      try {
+        const res = await fetch(`/api/bugs/${bugId}`);
+        const data = await res.json();
+        if (!data.success) {
+          showToast(data.message || 'Failed to load defect details', 'error');
+          return;
+        }
+        renderBugDetailModal(data.bug);
+        openModal('bugDetailModal');
+      } catch (err) {
+        const cached = bugsData.find(b => b.id === bugId);
+        if (cached) {
+          renderBugDetailModal({
+            ...cached,
+            can_mutate: currentUser && ['Store Administrator', 'Inventory Manager'].includes(currentUser.role)
+          });
+          openModal('bugDetailModal');
+        } else {
+          showToast('Failed to load incident diagnostics', 'error');
+        }
+      }
+    }
+
+    function renderBugDetailModal(b) {
+      document.getElementById('bugd-id').textContent = `#${b.id}`;
+      document.getElementById('bugd-type').textContent = b.defect_type || 'Incident Diagnostics';
+      document.getElementById('bugd-timestamp').textContent = b.logged_at || '-';
+      document.getElementById('bugd-module').textContent = b.module || '-';
+      document.getElementById('bugd-description').textContent = b.description || 'No detailed stack trace recorded.';
+      document.getElementById('bugd-sqc').textContent = b.sqc_category || 'Operational Input Validation (Poka-Yoke)';
+      document.getElementById('bugd-corrective').textContent = b.corrective_action || 'Inspect captured payload and verify constraint guardrails.';
+
+      document.getElementById('bugd-severity').innerHTML = b.severity >= 4
+        ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900">🔥 Level ${b.severity} / 5 (Critical)</span>`
+        : (b.severity === 3
+          ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900">⚠️ Level ${b.severity} / 5 (Medium)</span>`
+          : `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-900">⚡ Level ${b.severity} / 5 (Low)</span>`);
+
+      document.getElementById('bugd-status').innerHTML = b.status === 'Resolved'
+        ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">Resolved ✅</span>`
+        : (b.status === 'In-Progress'
+          ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800">In-Progress 🛠️</span>`
+          : `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800">Open ⏳</span>`);
+
+      const controlsEl = document.getElementById('bugd-controls');
+      const canMutate = Boolean(b.can_mutate) && currentUser && ['Store Administrator', 'Inventory Manager'].includes(currentUser.role);
+      if (!canMutate) {
+        controlsEl.innerHTML = `<span class="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-200 dark:border-amber-800">🔒 Audit View Only (Read-Only)</span>`;
+      } else {
+        controlsEl.innerHTML = `
+          ${b.status !== 'In-Progress' ? `<button onclick="updateBugStatusFromModal(${b.id}, 'In-Progress')" class="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-xs font-bold border border-blue-200 transition">Mark In-Progress</button>` : ''}
+          ${b.status !== 'Resolved' ? `<button onclick="updateBugStatusFromModal(${b.id}, 'Resolved')" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition">Mark as Resolved</button>` : `<button onclick="updateBugStatusFromModal(${b.id}, 'Open')" class="px-3.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950 hover:bg-amber-100 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-200 transition">Reopen Defect</button>`}
+        `;
+      }
+      lucide.createIcons();
+    }
+
+    async function updateBugStatusFromModal(bug_id, status) {
+      await updateBugStatus(bug_id, status);
+      if (!document.getElementById('bugDetailModal').classList.contains('hidden')) {
+        openBugDetailModal(bug_id);
+      }
     }
 
     async function updateBugStatus(bug_id, status) {
@@ -3828,14 +4165,15 @@
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 : 'bg-amber-50 text-amber-700 border-amber-200';
               const tr = document.createElement('tr');
-              tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+              tr.className = 'cursor-pointer hover:bg-cyan-50/50 dark:hover:bg-slate-800/70 transition';
+              tr.onclick = () => viewCustomerReceipt(inv.invoice_number);
               tr.innerHTML = `
                 <td class="py-2.5 px-3 font-mono font-bold text-cyan-700 dark:text-cyan-400">${inv.invoice_number}</td>
                 <td class="py-2.5 px-3 font-mono text-[10px] text-slate-400">${inv.created_at}</td>
                 <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold border ${statusClass}">${inv.payment_status} (${inv.payment_method})</span></td>
                 <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹ ${inv.total_amount.toFixed(2)}</td>
                 <td class="py-2.5 px-3 text-center">
-                  <button onclick="viewCustomerReceipt('${inv.invoice_number}')" class="text-[11px] font-semibold text-cyan-600 hover:underline">View Receipt</button>
+                  <button onclick="event.stopPropagation(); viewCustomerReceipt('${inv.invoice_number}')" class="text-[11px] font-semibold text-cyan-600 hover:underline">View Receipt</button>
                 </td>
               `;
               tbody.appendChild(tr);
@@ -3871,7 +4209,8 @@
             ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Low Stock (${item.quantity})</span>`
             : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">In Stock (${item.quantity})</span>`);
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+        tr.className = 'cursor-pointer hover:bg-cyan-50/50 dark:hover:bg-slate-800/70 transition';
+        tr.onclick = () => openClientProductModal(item.sku);
         tr.innerHTML = `
           <td class="py-2.5 px-3 font-mono font-bold text-emerald-700 dark:text-emerald-400">${item.sku}</td>
           <td class="py-2.5 px-3">
@@ -3883,6 +4222,61 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    async function openClientProductModal(sku) {
+      selectedClientProductSku = sku;
+      try {
+        const res = await fetch(`/api/customer/product/${encodeURIComponent(sku)}`);
+        const data = await res.json();
+        if (!data.success) {
+          showToast(data.message || 'Failed to load product details', 'error');
+          return;
+        }
+        const p = data.product;
+        const h = data.purchase_history || {};
+        document.getElementById('cp-sku').textContent = p.sku;
+        document.getElementById('cp-name').textContent = p.name;
+        document.getElementById('cp-category').textContent = p.category;
+        document.getElementById('cp-price').textContent = `₹ ${Number(p.unit_price).toFixed(2)}`;
+        document.getElementById('cp-reorder-status').textContent = p.reorder_status || '-';
+
+        document.getElementById('cp-availability').innerHTML = p.badge === 'danger'
+          ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">Out of Stock (0 units)</span>`
+          : (p.badge === 'warning'
+            ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">Low Stock (${p.quantity} units available)</span>`
+            : `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">In Stock (${p.quantity} units available)</span>`);
+
+        const cnt = h.order_count || 0;
+        document.getElementById('cp-order-count').textContent = `${cnt} time${cnt === 1 ? '' : 's'}`;
+        document.getElementById('cp-units-ordered').textContent = `${h.total_units_ordered || 0} units`;
+        document.getElementById('cp-last-order').textContent = h.last_order_date || 'No prior orders';
+
+        openModal('clientProductModal');
+        lucide.createIcons();
+      } catch (e) {
+        showToast('Failed to load product specification', 'error');
+      }
+    }
+
+    async function requestProductQuote() {
+      if (!selectedClientProductSku) return;
+      try {
+        const res = await fetch('/api/customer/quote-request', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({sku: selectedClientProductSku, requested_qty: 10})
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(data.message, 'success');
+          closeModal('clientProductModal');
+        } else {
+          showToast(data.message || 'Quote request failed', 'error');
+        }
+      } catch (e) {
+        showToast('Failed to submit quote request', 'error');
+      }
     }
 
     async function viewCustomerReceipt(invoiceNumber) {
@@ -3934,7 +4328,10 @@
                   ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Replenish Now</span>`
                   : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`);
               const tr = document.createElement('tr');
-              tr.className = item.needs_replenishment ? 'bg-amber-50/40 dark:bg-amber-950/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60';
+              tr.className = item.needs_replenishment
+                ? 'cursor-pointer bg-amber-50/40 dark:bg-amber-950/10 hover:bg-amber-100/60 dark:hover:bg-slate-800/70 transition'
+                : 'cursor-pointer hover:bg-teal-50/50 dark:hover:bg-slate-800/70 transition';
+              tr.onclick = () => openVendorSupplyModal(item.sku);
               tr.innerHTML = `
                 <td class="py-2.5 px-3 font-mono font-bold text-teal-700 dark:text-teal-400">${item.sku}</td>
                 <td class="py-2.5 px-3">
@@ -3963,7 +4360,8 @@
           } else {
             grns.forEach(g => {
               const tr = document.createElement('tr');
-              tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+              tr.className = 'cursor-pointer hover:bg-teal-50/50 dark:hover:bg-slate-800/70 transition';
+              tr.onclick = () => openVendorGrnModal(g.grn_number);
               tr.innerHTML = `
                 <td class="py-2.5 px-3 font-mono font-bold text-teal-700 dark:text-teal-400">${g.grn_number}</td>
                 <td class="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">${g.sku}</td>
@@ -3978,6 +4376,73 @@
         }
       } catch (e) {
         console.error('Failed to load Vendor Portal:', e);
+      }
+    }
+
+    async function openVendorSupplyModal(sku) {
+      try {
+        const res = await fetch(`/api/vendor/item/${encodeURIComponent(sku)}`);
+        const data = await res.json();
+        if (!data.success) {
+          showToast(data.message || 'Failed to load supply details', 'error');
+          return;
+        }
+        const it = data.item;
+        const sh = data.supply_history || {};
+        document.getElementById('vs-sku').textContent = it.sku;
+        document.getElementById('vs-name').textContent = it.name;
+        document.getElementById('vs-category').textContent = `${it.category} • Supplier: ${it.supplier_name}`;
+        document.getElementById('vs-stock').textContent = `${it.quantity} units`;
+        document.getElementById('vs-reorder').textContent = `${it.reorder_level} units`;
+        document.getElementById('vs-shortage').textContent = it.needs_replenishment
+          ? `${it.shortage_qty} units recommended`
+          : '0 units (Healthy)';
+
+        document.getElementById('vs-status').innerHTML = it.quantity === 0
+          ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">Out of Stock</span>`
+          : (it.needs_replenishment
+            ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">Replenish Now</span>`
+            : `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`);
+
+        document.getElementById('vs-last-grn').textContent = sh.last_grn_date
+          ? `${sh.last_grn_number} (${sh.last_grn_date})`
+          : 'No prior GRN recorded';
+        document.getElementById('vs-last-qty').textContent = `${sh.last_received_qty || 0} units`;
+        document.getElementById('vs-unit-cost').textContent = sh.last_unit_cost != null
+          ? `₹ ${Number(sh.last_unit_cost).toFixed(2)}`
+          : 'Pending first GRN';
+        document.getElementById('vs-total-supplied').textContent = `${sh.total_supplied_qty || 0} units (${sh.grn_count || 0} GRNs)`;
+
+        openModal('vendorSupplyModal');
+        lucide.createIcons();
+      } catch (e) {
+        showToast('Failed to load supply details', 'error');
+      }
+    }
+
+    async function openVendorGrnModal(grnNumber) {
+      try {
+        const res = await fetch(`/api/vendor/grn/${encodeURIComponent(grnNumber)}`);
+        const data = await res.json();
+        if (!data.success) {
+          showToast(data.message || 'Failed to load GRN audit details', 'error');
+          return;
+        }
+        const g = data.grn;
+        document.getElementById('vgrn-number').textContent = g.grn_number;
+        document.getElementById('vgrn-timestamp').textContent = `Confirmed At: ${g.received_at}`;
+        document.getElementById('vgrn-supplier').textContent = g.supplier_name;
+        document.getElementById('vgrn-inwarded-by').textContent = g.inwarded_by;
+        document.getElementById('vgrn-sku').textContent = g.sku;
+        document.getElementById('vgrn-item-name').textContent = g.item_name;
+        document.getElementById('vgrn-qty').textContent = `+${g.received_qty} units`;
+        document.getElementById('vgrn-unit-cost').textContent = `₹ ${Number(g.unit_cost).toFixed(2)}`;
+        document.getElementById('vgrn-total-cost').textContent = `₹ ${Number(g.total_cost).toFixed(2)}`;
+
+        openModal('vendorGrnModal');
+        lucide.createIcons();
+      } catch (e) {
+        showToast('Failed to load GRN details', 'error');
       }
     }
 

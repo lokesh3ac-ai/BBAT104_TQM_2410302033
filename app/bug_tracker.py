@@ -15,6 +15,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("InventoryApp")
 
+
 def log_system_error(module_name: str, error_message: str):
     """Writes error stack to file logger."""
     logger.error(f"[{module_name}] {error_message}")
@@ -28,6 +29,7 @@ def log_audit_event(module_name: str, message: str):
             f.write(f"{ts} [INFO] Module:InventoryApp - [{module_name}] {message}\n")
     except Exception:
         pass
+
 
 def log_bug_to_db(module_name: str, defect_type: str, severity: int, description: str):
     """Inserts defect directly into Q09 Bug Tracker table."""
@@ -52,6 +54,7 @@ def log_bug_to_db(module_name: str, defect_type: str, severity: int, description
             except Exception:
                 pass
 
+
 def get_all_bugs():
     """Fetches all reported bugs for the Bug Tracker UI."""
     conn = None
@@ -70,6 +73,7 @@ def get_all_bugs():
                 conn.close()
             except Exception:
                 pass
+
 
 def update_bug_status(bug_id: int, new_status: str):
     """Updates bug resolution status ('Open', 'In-Progress', 'Resolved')."""
@@ -90,6 +94,7 @@ def update_bug_status(bug_id: int, new_status: str):
             except Exception:
                 pass
 
+
 def delete_bug(bug_id: int):
     """Deletes a defect record by ID."""
     conn = None
@@ -109,6 +114,7 @@ def delete_bug(bug_id: int):
             except Exception:
                 pass
 
+
 def clear_resolved_bugs():
     """Removes all bugs with status 'Resolved'."""
     conn = None
@@ -127,6 +133,7 @@ def clear_resolved_bugs():
                 conn.close()
             except Exception:
                 pass
+
 
 def get_bug_statistics():
     """Computes defect counts and resolution metrics for the Q09 tracker."""
@@ -157,6 +164,86 @@ def get_bug_statistics():
             "in_progress_bugs": 0,
             "resolved_bugs": 0
         }
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+_TQM_DEFECT_CLASSIFICATIONS = {
+    "NegativeStockAttempt": (
+        "Inventory Boundary Violation (SQC Lower-Bound)",
+        "Enforce Poka-Yoke stock >= 0 constraint at UI & transactional DB layer before committing stock deltas."
+    ),
+    "DuplicateSKU": (
+        "Catalog Integrity Defect (Master Data Duplication)",
+        "Block duplicate SKU insertion and prompt Smart Stock Merge for case-insensitive matching product names."
+    ),
+    "InsufficientStockPOS": (
+        "POS Over-Sell Prevention (Fulfillment Control)",
+        "Verify atomic available stock before finalizing checkout and trigger GRN replenishment if below reorder limit."
+    ),
+    "UnauthorizedViewAccess": (
+        "Access Governance Incident (RBAC Policy Guard)",
+        "Retain workspace navigation guards and HTTP 403 backend middleware; audit user session permissions."
+    ),
+    "UnauthorizedInvoiceAccess": (
+        "Tenant / Client Data Isolation Violation (Security)",
+        "Scope invoice queries strictly by authenticated customer_id and log cross-account access attempts."
+    ),
+    "ValidationError": (
+        "Input Validation Interception (Data Entry Poka-Yoke)",
+        "Enforce format regex, positive pricing, and non-negative quantity constraints on client and server forms."
+    ),
+}
+
+
+def classify_defect_tqm(module_name: str, defect_type: str, description: str = ""):
+    """Maps a trapped defect into an SQC Pareto category and recommended Poka-Yoke corrective action."""
+    if defect_type in _TQM_DEFECT_CLASSIFICATIONS:
+        return _TQM_DEFECT_CLASSIFICATIONS[defect_type]
+
+    desc_l = (description or "").lower()
+    dtype_l = (defect_type or "").lower()
+    mod_l = (module_name or "").lower()
+
+    if "rbac" in mod_l or "unauthor" in dtype_l or "403" in desc_l or "access" in dtype_l:
+        return (
+            "Access Control & Authorization (Governance Pareto)",
+            "Verify role permissions in RBAC matrix and ensure unauthorized actions remain blocked at API middleware."
+        )
+    if "sqlite" in desc_l or "constraint" in desc_l or "database" in mod_l or "integrity" in dtype_l:
+        return (
+            "Database Constraint & Concurrency Integrity",
+            "Wrap mutations in atomic BEGIN IMMEDIATE transactions with WAL mode and schema CHECK constraints."
+        )
+    if "stock" in desc_l or "quantity" in desc_l or "reorder" in desc_l:
+        return (
+            "Stock Level Control & Boundary Defect",
+            "Reconcile physical count against system ledger and verify reorder threshold triggers."
+        )
+    return (
+        "Operational Input Validation (Poka-Yoke Interception)",
+        "Inspect captured payload, confirm input validation rule coverage, and document root cause before resolving."
+    )
+
+
+def get_bug_by_id(bug_id: int):
+    """Fetches a single defect record by ID."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT bug_id, module_name, defect_type, severity, description, status, logged_at FROM bug_reports WHERE bug_id = ?",
+            (bug_id,),
+        )
+        return cursor.fetchone()
+    except Exception as e:
+        log_system_error("BugTracker", f"Fetch bug #{bug_id} failed: {e}")
+        return None
     finally:
         if conn:
             try:
