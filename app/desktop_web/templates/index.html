@@ -566,6 +566,21 @@
         <!-- ================================================================= -->
         <section id="view-pos" class="hidden flex-1 flex flex-col space-y-4">
           
+          <!-- Pending B2B Client Orders Banner (Client Portal -> POS Fulfillment) -->
+          <div id="pos-pending-b2b-banner" class="hidden p-3.5 rounded-2xl bg-cyan-50/80 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-800 space-y-2.5 shadow-xs">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center space-x-2">
+                <i data-lucide="bell-ring" class="w-4 h-4 text-cyan-700 dark:text-cyan-400"></i>
+                <span class="text-xs font-bold text-cyan-900 dark:text-cyan-200">Pending B2B Client Orders</span>
+                <span id="pos-pending-b2b-count" class="px-2 py-0.5 rounded-full bg-cyan-600 text-white font-mono font-bold text-[10px]">0</span>
+              </div>
+              <button type="button" onclick="loadPendingB2BOrders()" class="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300 hover:underline">Refresh Orders</button>
+            </div>
+            <div id="pos-pending-b2b-list" class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+              <!-- Populated via loadPendingB2BOrders() -->
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 flex-1 min-h-[520px]">
             
             <!-- Left 2 Cols: Product Catalog & Fast SKU Search -->
@@ -1781,11 +1796,18 @@
         </div>
       </div>
 
-      <div class="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-slate-800">
-        <button id="cp-quote-btn" onclick="requestProductQuote()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold transition shadow-sm flex items-center space-x-1.5">
-          <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
-          <span>Order Again / Request Quote</span>
-        </button>
+      <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
+        <div class="flex items-center space-x-2">
+          <div class="flex items-center space-x-1.5">
+            <label for="cp-request-qty" class="text-[11px] font-semibold text-slate-500">Qty:</label>
+            <input type="number" id="cp-request-qty" min="1" value="1"
+              class="w-20 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-mono font-bold text-slate-800 dark:text-white focus:outline-none focus:border-cyan-500">
+          </div>
+          <button id="cp-quote-btn" onclick="requestProductQuote()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold transition shadow-sm flex items-center space-x-1.5">
+            <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
+            <span>Request Order / Quote</span>
+          </button>
+        </div>
         <button onclick="closeModal('clientProductModal')" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold">
           Close
         </button>
@@ -2073,6 +2095,9 @@
     let currentUser = null;
     let selectedDetailItem = null;
     let selectedClientProductSku = null;
+    let selectedClientProductStock = 0;
+    let pendingB2BOrdersData = [];
+    let activePosB2BOrderId = null;
     let selectedVendorSupplyItem = null;
     const dispatchedSkusSession = new Set();
     let selectedBugId = null;
@@ -2418,6 +2443,8 @@
 
       currentUser = null;
       posCart = [];
+      activePosB2BOrderId = null;
+      pendingB2BOrdersData = [];
       selectedVendorSupplyItem = null;
       dispatchedSkusSession.clear();
       localStorage.removeItem('aeroflow_session');
@@ -2946,11 +2973,11 @@
       const tasks = [];
 
       if (role === 'Store Administrator') {
-        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory(), loadClientPortal(), loadVendorPortal(), loadPendingDispatches());
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory(), loadClientPortal(), loadVendorPortal(), loadPendingDispatches(), loadPendingB2BOrders());
       } else if (role === 'Inventory Manager') {
         tasks.push(loadInventory(), loadStats(), loadBugs(), loadVendorsDirectory(), loadVendorPortal(), loadPendingDispatches());
       } else if (role === 'Billing Cashier') {
-        tasks.push(loadInventory(), loadStats(), loadPosHistory(), loadCustomersDirectory());
+        tasks.push(loadInventory(), loadStats(), loadPosHistory(), loadCustomersDirectory(), loadPendingB2BOrders());
       } else if (role === 'TQM Auditor') {
         tasks.push(loadStats(), loadBugs(), loadLogs(), loadSqcAnalytics());
       } else if (role === 'B2B Customer') {
@@ -3261,6 +3288,7 @@
 
     function clearPosCart() {
       posCart = [];
+      activePosB2BOrderId = null;
       renderPosCart();
     }
 
@@ -3383,6 +3411,7 @@
         payment_method,
         discount,
         tax_rate: 0.05,
+        b2b_order_id: activePosB2BOrderId,
         items: posCart.map(c => ({sku: c.sku, quantity: c.quantity}))
       };
 
@@ -3394,6 +3423,7 @@
         });
         const data = await res.json();
         if (data.success) {
+          activePosB2BOrderId = null;
           showToast(`Transaction complete! Invoice #${data.invoice_number}`, 'success');
           displayReceipt(data.sale);
           clearPosCart();
@@ -3403,6 +3433,126 @@
         }
       } catch (err) {
         showToast('POS checkout connection failed', 'error');
+      }
+    }
+
+    async function loadPendingB2BOrders() {
+      if (!currentUser || !['Store Administrator', 'Billing Cashier'].includes(currentUser.role)) return;
+      try {
+        const res = await fetch('/api/pos/b2b-orders/pending');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.success) return;
+
+        pendingB2BOrdersData = data.orders || [];
+        const banner = document.getElementById('pos-pending-b2b-banner');
+        const listEl = document.getElementById('pos-pending-b2b-list');
+        const countEl = document.getElementById('pos-pending-b2b-count');
+        if (!banner || !listEl || !countEl) return;
+
+        countEl.textContent = pendingB2BOrdersData.length;
+        if (pendingB2BOrdersData.length === 0) {
+          banner.classList.add('hidden');
+          listEl.innerHTML = '';
+          return;
+        }
+
+        banner.classList.remove('hidden');
+        listEl.innerHTML = '';
+        pendingB2BOrdersData.forEach(o => {
+          const card = document.createElement('div');
+          card.className = 'p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-cyan-200 dark:border-cyan-800 flex flex-wrap items-center justify-between gap-2 shadow-2xs';
+          card.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center space-x-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300 font-mono font-bold text-[10px]">${o.sku_code}</span>
+                <span class="font-bold text-xs text-slate-900 dark:text-white truncate">${o.item_name}</span>
+                <span class="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-mono font-bold text-[10px]">${o.requested_qty}x</span>
+              </div>
+              <div class="text-[10px] text-slate-500 mt-0.5">
+                Client: <strong class="text-slate-700 dark:text-slate-300">${o.client_company}</strong> • Est: ₹${Number(o.line_total || 0).toFixed(2)} • ${o.created_at}
+              </div>
+            </div>
+            <div class="flex items-center space-x-1.5 shrink-0">
+              <button type="button" onclick="loadB2BOrderIntoCart(${o.id})"
+                class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition shadow-xs">
+                Load into Cart & Bill
+              </button>
+              <button type="button" onclick="cancelB2BOrder(${o.id})"
+                class="px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-[11px] font-medium transition">
+                Dismiss
+              </button>
+            </div>
+          `;
+          listEl.appendChild(card);
+        });
+        lucide.createIcons();
+      } catch (e) {
+        console.error('Failed to load pending B2B orders:', e);
+      }
+    }
+
+    async function loadB2BOrderIntoCart(orderId) {
+      const ord = pendingB2BOrdersData.find(o => o.id === orderId);
+      if (!ord) return;
+
+      if (customersDirectory.length === 0) {
+        await loadCustomersDirectory();
+      }
+
+      const sel = document.getElementById('pos-customer-select');
+      const nameInp = document.getElementById('pos-customer-name');
+      if (sel) {
+        let matchedVal = ord.customer_id ? String(ord.customer_id) : '';
+        if (!matchedVal) {
+          const matchCust = customersDirectory.find(c =>
+            (c.company_name || '').trim().toLowerCase() === (ord.client_company || '').trim().toLowerCase() ||
+            (c.name || '').trim().toLowerCase() === (ord.customer_name || '').trim().toLowerCase()
+          );
+          if (matchCust) matchedVal = String(matchCust.customer_id);
+        }
+        if (matchedVal) {
+          sel.value = matchedVal;
+          handlePosCustomerSelect();
+        } else if (nameInp) {
+          sel.value = '';
+          nameInp.value = ord.client_company || ord.customer_name || 'B2B Client';
+        }
+      }
+
+      const item = inventoryData.find(i => i.sku.toUpperCase() === ord.sku_code.toUpperCase());
+      const maxStock = item ? Number(item.quantity) : Number(ord.available_stock || 0);
+      if (maxStock < ord.requested_qty) {
+        showToast(`Insufficient stock for ${ord.sku_code} (Requested: ${ord.requested_qty}, Available: ${maxStock}).`, 'error');
+        return;
+      }
+
+      posCart = posCart.filter(c => c.sku.toUpperCase() !== ord.sku_code.toUpperCase());
+      posCart.push({
+        sku: item ? item.sku : ord.sku_code,
+        name: item ? item.name : ord.item_name,
+        unit_price: item ? Number(item.unit_price) : Number(ord.unit_price),
+        quantity: Number(ord.requested_qty),
+        max_stock: maxStock,
+      });
+      activePosB2BOrderId = ord.id;
+      renderPosCart();
+      showToast(`Loaded ${ord.requested_qty}x ${ord.sku_code} for ${ord.client_company} into Cart. Click Complete & Print Receipt to finalize.`, 'success');
+    }
+
+    async function cancelB2BOrder(orderId) {
+      try {
+        const res = await fetch(`/api/pos/b2b-orders/${orderId}/cancel`, {method: 'POST'});
+        const data = await res.json();
+        if (data.success) {
+          if (activePosB2BOrderId === orderId) activePosB2BOrderId = null;
+          showToast(data.message, 'info');
+          loadPendingB2BOrders();
+        } else {
+          showToast(data.message || 'Failed to cancel order request', 'error');
+        }
+      } catch (e) {
+        showToast('Failed to cancel order request', 'error');
       }
     }
 
@@ -4650,6 +4800,7 @@
           return;
         }
         const p = data.product;
+        selectedClientProductStock = Number(p.quantity || 0);
         const h = data.purchase_history || {};
         document.getElementById('cp-sku').textContent = p.sku;
         document.getElementById('cp-name').textContent = p.name;
@@ -4662,6 +4813,19 @@
           : (p.badge === 'warning'
             ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">Low Stock (${p.quantity} units available)</span>`
             : `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">In Stock (${p.quantity} units available)</span>`);
+
+        const reqQtyInp = document.getElementById('cp-request-qty');
+        const quoteBtn = document.getElementById('cp-quote-btn');
+        if (reqQtyInp) {
+          reqQtyInp.value = selectedClientProductStock > 0 ? 1 : 0;
+          reqQtyInp.max = Math.max(1, selectedClientProductStock);
+          reqQtyInp.disabled = selectedClientProductStock <= 0;
+        }
+        if (quoteBtn) {
+          quoteBtn.disabled = selectedClientProductStock <= 0;
+          quoteBtn.classList.toggle('opacity-50', selectedClientProductStock <= 0);
+          quoteBtn.classList.toggle('cursor-not-allowed', selectedClientProductStock <= 0);
+        }
 
         const cnt = h.order_count || 0;
         document.getElementById('cp-order-count').textContent = `${cnt} time${cnt === 1 ? '' : 's'}`;
@@ -4677,11 +4841,22 @@
 
     async function requestProductQuote() {
       if (!selectedClientProductSku) return;
+      const reqQtyInp = document.getElementById('cp-request-qty');
+      const requestedQty = parseInt(reqQtyInp ? reqQtyInp.value : '1', 10);
+      if (isNaN(requestedQty) || requestedQty <= 0) {
+        showToast('Please enter a valid positive quantity.', 'error');
+        return;
+      }
+      if (requestedQty > selectedClientProductStock) {
+        showToast(`Cannot request ${requestedQty} units — only ${selectedClientProductStock} available in stock.`, 'error');
+        return;
+      }
+
       try {
         const res = await fetch('/api/customer/quote-request', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({sku: selectedClientProductSku, requested_qty: 10})
+          body: JSON.stringify({sku: selectedClientProductSku, requested_qty: requestedQty})
         });
         const data = await res.json();
         if (data.success) {
@@ -4998,6 +5173,7 @@
         loadInventory().then(() => filterPosCatalog());
         loadPosHistory();
         loadCustomersDirectory();
+        loadPendingB2BOrders();
         loadStats();
       } else if (viewName === 'bugs') {
         loadBugs();

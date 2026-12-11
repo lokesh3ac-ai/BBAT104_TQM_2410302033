@@ -171,7 +171,7 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         sku = f"SKU-{uuid.uuid4().hex[:4].upper()}"
         res_add = client.post("/api/inventory/add", json={
             "sku": sku,
-            "name": "Manager Inwarded Item",
+            "name": f"Manager Inwarded Item {sku}",
             "category": "Electronics",
             "quantity": 10,
             "unit_price": 500.0,
@@ -179,28 +179,37 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         })
         self.assertEqual(res_add.status_code, 200)
 
-        res_grn = client.post("/api/inventory/grn", json={
-            "sku": sku,
-            "supplier_name": PRIMARY_VENDOR_NAME,
-            "received_qty": 15,
-            "unit_cost": 420.0
-        })
-        self.assertEqual(res_grn.status_code, 200)
-        self.assertEqual(res_grn.get_json()["new_stock"], 25)
+        try:
+            res_grn = client.post("/api/inventory/grn", json={
+                "sku": sku,
+                "supplier_name": PRIMARY_VENDOR_NAME,
+                "received_qty": 15,
+                "unit_cost": 420.0
+            })
+            self.assertEqual(res_grn.status_code, 200)
+            self.assertEqual(res_grn.get_json()["new_stock"], 25)
 
-        # Allowed workspaces: Vendor Supply Portal & Defect Tracker
-        self.assertEqual(client.get("/api/vendor/replenishment").status_code, 200)
-        self.assertEqual(client.get("/api/vendor/grns").status_code, 200)
-        self.assertEqual(client.get("/api/bugs").status_code, 200)
+            # Allowed workspaces: Vendor Supply Portal & Defect Tracker
+            self.assertEqual(client.get("/api/vendor/replenishment").status_code, 200)
+            self.assertEqual(client.get("/api/vendor/grns").status_code, 200)
+            self.assertEqual(client.get("/api/bugs").status_code, 200)
 
-        # Strictly blocked: Staff, Settings/Delete, Logs, SQC Analytics, POS, Client Portal -> 403 Forbidden
-        self.assertEqual(client.get("/api/staff").status_code, 403)
-        self.assertEqual(client.get("/api/logs").status_code, 403)
-        self.assertEqual(client.post("/api/logs/clear").status_code, 403)
-        self.assertEqual(client.get("/api/analytics/sqc").status_code, 403)
-        self.assertEqual(client.get("/api/pos/history").status_code, 403)
-        self.assertEqual(client.post("/api/auth/delete-account", json={"password": DEFAULT_DEMO_MANAGER_PW}).status_code, 403)
-        self.assertEqual(client.get("/api/customer/invoices").status_code, 403)
+            # Strictly blocked: Staff, Settings/Delete, Logs, SQC Analytics, POS, Client Portal -> 403 Forbidden
+            self.assertEqual(client.get("/api/staff").status_code, 403)
+            self.assertEqual(client.get("/api/logs").status_code, 403)
+            self.assertEqual(client.post("/api/logs/clear").status_code, 403)
+            self.assertEqual(client.get("/api/analytics/sqc").status_code, 403)
+            self.assertEqual(client.get("/api/pos/history").status_code, 403)
+            self.assertEqual(client.post("/api/auth/delete-account", json={"password": DEFAULT_DEMO_MANAGER_PW}).status_code, 403)
+            self.assertEqual(client.get("/api/customer/invoices").status_code, 403)
+        finally:
+            conn_cl = get_connection()
+            try:
+                conn_cl.execute("DELETE FROM goods_receipts WHERE sku = ?", (sku,))
+                conn_cl.execute("DELETE FROM items WHERE sku = ?", (sku,))
+                conn_cl.commit()
+            finally:
+                conn_cl.close()
 
     def test_billing_cashier_pos_and_restrictions(self):
         """Billing Cashier has read-only catalog access, cannot edit/delete/add items, but can process checkout."""
@@ -706,7 +715,15 @@ class TestRoleBasedAccessControl(unittest.TestCase):
 
         q_res = client.post("/api/customer/quote-request", json={"sku": sample_sku, "requested_qty": 12})
         self.assertEqual(q_res.status_code, 200)
-        self.assertIn(sample_sku, q_res.get_json()["message"])
+        q_json = q_res.get_json()
+        self.assertIn(sample_sku, q_json["message"])
+        req_id = q_json["order_request"]["id"]
+        conn_cleanup = get_connection()
+        try:
+            conn_cleanup.execute("DELETE FROM b2b_order_requests WHERE id = ?", (req_id,))
+            conn_cleanup.commit()
+        finally:
+            conn_cleanup.close()
 
         for blocked in (vendor, auditor, cashier, manager):
             self.assertEqual(blocked.get(f"/api/customer/product/{sample_sku}").status_code, 403)
@@ -1029,6 +1046,110 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         a_bugs = auditor.get("/api/bugs")
         self.assertEqual(a_bugs.status_code, 200)
         self.assertGreater(len(a_bugs.get_json()["bugs"]), 0)
+
+    def test_b2b_order_request_to_pos_fulfillment_loop(self):
+        admin = self._login(DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW)
+        manager = self._login(DEFAULT_DEMO_MANAGER, DEFAULT_DEMO_MANAGER_PW)
+        cashier = self._login(DEFAULT_DEMO_CASHIER, DEFAULT_DEMO_CASHIER_PW)
+        auditor = self._login(DEFAULT_DEMO_AUDITOR, DEFAULT_DEMO_AUDITOR_PW)
+        client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
+        vendor = self._login(DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW)
+
+        # 1) HTML controls check
+        html = admin.get("/").get_data(as_text=True)
+        for token in (
+            "pos-pending-b2b-banner",
+            "loadPendingB2BOrders",
+            "loadB2BOrderIntoCart",
+            "cp-request-qty",
+            "Load into Cart & Bill",
+        ):
+            self.assertIn(token, html)
+
+        # Create isolated test product so baseline stock & KPIs remain clean
+        b2b_sku = f"SKU-B2{uuid.uuid4().hex[:5].upper()}"
+        res_add = admin.post("/api/inventory/add", json={
+            "sku": b2b_sku,
+            "name": f"B2B Fulfillment Item {b2b_sku}",
+            "category": "Electronics",
+            "quantity": 12,
+            "unit_price": 1200.0,
+            "reorder_level": 3,
+        })
+        self.assertEqual(res_add.status_code, 200)
+
+        inv_num = None
+        req_id = None
+        try:
+            # 2) Poka-Yoke boundary: cannot request more than available stock
+            res_over = client.post("/api/customer/quote-request", json={"sku": b2b_sku, "requested_qty": 99})
+            self.assertEqual(res_over.status_code, 400)
+
+            # 3) Client submits valid order request (4 units) -> Pending without deducting stock
+            res_req = client.post("/api/customer/quote-request", json={"sku": b2b_sku, "requested_qty": 4})
+            self.assertEqual(res_req.status_code, 200)
+            req_json = res_req.get_json()
+            self.assertEqual(req_json["order_request"]["status"], "Pending")
+            self.assertEqual(req_json["order_request"]["requested_qty"], 4)
+            self.assertIn("sent to MEGA MART billing desk", req_json["message"])
+            req_id = req_json["order_request"]["id"]
+
+            # Stock MUST remain 12 until POS checkout
+            inv_mid = [i for i in admin.get("/api/inventory").get_json()["items"] if i["sku"] == b2b_sku][0]
+            self.assertEqual(inv_mid["quantity"], 12)
+
+            # 4) Cashier & Admin see Pending B2B Order with linked customer_id & company
+            pend = cashier.get("/api/pos/b2b-orders/pending").get_json()["orders"]
+            match_ord = [o for o in pend if o["id"] == req_id]
+            self.assertEqual(len(match_ord), 1)
+            ord_entry = match_ord[0]
+            self.assertEqual(ord_entry["sku_code"], b2b_sku)
+            self.assertEqual(ord_entry["requested_qty"], 4)
+            self.assertIsNotNone(ord_entry["customer_id"])
+
+            # Unauthorized roles blocked (403)
+            for blocked in (vendor, auditor, manager, client):
+                self.assertEqual(blocked.get("/api/pos/b2b-orders/pending").status_code, 403)
+                self.assertEqual(blocked.post(f"/api/pos/b2b-orders/{req_id}/cancel").status_code, 403)
+
+            # 5) Cashier loads into cart & completes POS billing with b2b_order_id
+            res_chk = cashier.post("/api/pos/checkout", json={
+                "customer_id": ord_entry["customer_id"],
+                "customer_name": ord_entry["customer_name"],
+                "payment_method": "UPI",
+                "tax_rate": 0.05,
+                "discount": 0.0,
+                "b2b_order_id": req_id,
+                "items": [{"sku": b2b_sku, "quantity": 4}],
+            })
+            self.assertEqual(res_chk.status_code, 200)
+            inv_num = res_chk.get_json()["invoice_number"]
+
+            # Verify: stock deducted (12 -> 8), pending B2B order cleared (status='Billed'), client invoices updated, audit logged
+            inv_after = [i for i in admin.get("/api/inventory").get_json()["items"] if i["sku"] == b2b_sku][0]
+            self.assertEqual(inv_after["quantity"], 8)
+
+            pend_after = cashier.get("/api/pos/b2b-orders/pending").get_json()["orders"]
+            self.assertFalse(any(o["id"] == req_id for o in pend_after))
+
+            c_invoices = client.get("/api/customer/invoices").get_json()["invoices"]
+            self.assertTrue(any(inv["invoice_number"] == inv_num for inv in c_invoices))
+
+            logs_blob = "\n".join(admin.get("/api/logs").get_json()["logs"])
+            self.assertIn("[B2BQuoteRequest]", logs_blob)
+            self.assertIn("[B2BOrderBilled]", logs_blob)
+            self.assertIn(inv_num, logs_blob)
+        finally:
+            conn = get_connection()
+            try:
+                if req_id:
+                    conn.execute("DELETE FROM b2b_order_requests WHERE id = ?", (req_id,))
+                if inv_num:
+                    conn.execute("DELETE FROM sales WHERE invoice_number = ?", (inv_num,))
+                conn.commit()
+            finally:
+                conn.close()
+            admin.delete(f"/api/inventory/delete/{b2b_sku}")
 
 
 if __name__ == "__main__":

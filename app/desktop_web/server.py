@@ -818,6 +818,27 @@ def api_pos_checkout():
                 (total_amount, customer_id),
             )
 
+        b2b_order_id = data.get("b2b_order_id")
+        if b2b_order_id not in ("", None):
+            try:
+                b2b_order_id = int(b2b_order_id)
+                cursor.execute(
+                    """
+                    UPDATE b2b_order_requests
+                    SET status = 'Billed'
+                    WHERE id = ? AND status = 'Pending' AND (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+                    """,
+                    (b2b_order_id, user_id, user_id),
+                )
+                if cursor.rowcount > 0:
+                    log_audit_event(
+                        "POSCheckout",
+                        f"[B2BOrderBilled] Order Request #{b2b_order_id} billed via Invoice {invoice_number} "
+                        f"by '{cashier_username}' for '{customer_name}' (Total: ₹{total_amount:.2f}).",
+                    )
+            except (ValueError, TypeError):
+                pass
+
         conn.commit()
 
         sale_record = {
@@ -921,6 +942,96 @@ def api_pos_receipt(invoice_number):
             "created_at": r[11],
         }
         return jsonify({"success": True, "receipt": receipt})
+    finally:
+        conn.close()
+
+
+@app.route("/api/pos/b2b-orders/pending", methods=["GET"])
+@require_roles("Store Administrator", "Billing Cashier")
+def api_pos_pending_b2b_orders():
+    """Lists incoming Pending B2B Client Order Requests awaiting POS billing."""
+    tenant_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT r.id, r.client_username, r.client_company, r.sku_code, r.item_name, r.requested_qty, r.unit_price, r.status, r.created_at,
+                   c.customer_id, c.name, COALESCE(i.quantity, 0)
+            FROM b2b_order_requests r
+            LEFT JOIN users u ON LOWER(TRIM(u.username)) = LOWER(TRIM(r.client_username))
+            LEFT JOIN customers c ON (
+                c.login_user_id = u.id
+                OR LOWER(TRIM(COALESCE(c.company_name, ''))) = LOWER(TRIM(r.client_company))
+                OR LOWER(TRIM(c.name)) = LOWER(TRIM(r.client_company))
+            ) AND (c.user_id = r.store_owner_id OR (c.user_id IS NULL AND r.store_owner_id IS NULL))
+            LEFT JOIN items i ON UPPER(TRIM(i.sku)) = UPPER(TRIM(r.sku_code))
+              AND (i.user_id = r.store_owner_id OR (i.user_id IS NULL AND r.store_owner_id IS NULL))
+            WHERE (r.store_owner_id = ? OR (? IS NULL AND r.store_owner_id IS NULL))
+              AND r.status = 'Pending'
+            GROUP BY r.id
+            ORDER BY r.id DESC
+            """,
+            (tenant_id, tenant_id),
+        )
+        orders = [
+            {
+                "id": row[0],
+                "client_username": row[1],
+                "client_company": row[2],
+                "sku_code": row[3],
+                "item_name": row[4],
+                "requested_qty": int(row[5]),
+                "unit_price": float(row[6] or 0.0),
+                "line_total": round(int(row[5]) * float(row[6] or 0.0), 2),
+                "status": row[7],
+                "created_at": row[8],
+                "customer_id": row[9],
+                "customer_name": row[10] or row[2],
+                "available_stock": int(row[11] or 0),
+            }
+            for row in cursor.fetchall()
+        ]
+        return jsonify({"success": True, "orders": orders, "count": len(orders)})
+    finally:
+        conn.close()
+
+
+@app.route("/api/pos/b2b-orders/<int:order_id>/cancel", methods=["POST"])
+@require_roles("Store Administrator", "Billing Cashier")
+def api_pos_cancel_b2b_order(order_id):
+    """Cancels a pending B2B client order request without deducting inventory stock."""
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    actor = user.get("username", "Cashier") if user else "Cashier"
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
+        cursor.execute(
+            """
+            SELECT id, client_company, sku_code, requested_qty, status
+            FROM b2b_order_requests
+            WHERE id = ? AND (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+            LIMIT 1
+            """,
+            (order_id, tenant_id, tenant_id),
+        )
+        row = cursor.fetchone()
+        if not row:
+            conn.rollback()
+            return jsonify({"success": False, "message": f"Order request #{order_id} not found."}), 404
+        if row[4] != "Pending":
+            conn.rollback()
+            return jsonify({"success": False, "message": f"Order request #{order_id} is already '{row[4]}'."}), 409
+
+        cursor.execute("UPDATE b2b_order_requests SET status = 'Cancelled' WHERE id = ?", (order_id,))
+        conn.commit()
+        log_audit_event(
+            "POSCheckout",
+            f"[B2BOrderCancelled] Order Request #{order_id} ({row[3]}x {row[2]} for '{row[1]}') cancelled by '{actor}'.",
+        )
+        return jsonify({"success": True, "order_id": order_id, "message": f"Order request #{order_id} cancelled."})
     finally:
         conn.close()
 
@@ -1265,23 +1376,117 @@ def api_customer_product_detail(sku):
 @app.route("/api/customer/quote-request", methods=["POST"])
 @require_roles("B2B Customer", "Store Administrator")
 def api_customer_quote_request():
-    """Records a B2B client 'Order Again / Request Quote' inquiry in the audit log."""
+    """
+    Saves a 'Pending' B2B Client Order Request in `b2b_order_requests` WITHOUT deducting stock.
+    Logs the request in logs/system_errors.log and notifies the store billing desk.
+    """
     user = get_current_user()
+    tenant_id = get_request_user_id()
     data = request.json or {}
     sku = str(data.get("sku", "")).strip()
-    requested_qty = int(data.get("requested_qty", 1) or 1)
+    try:
+        requested_qty = int(data.get("requested_qty", 1))
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "message": "Requested quantity must be a valid positive integer."}), 400
+
     if not sku or requested_qty <= 0:
         return jsonify({"success": False, "message": "Valid SKU and positive quantity are required."}), 400
 
-    actor = user.get("username", "client") if user else "client"
-    log_audit_event(
-        "CustomerPortal",
-        f"[B2BQuoteRequest] Client '{actor}' requested reorder/quote for {sku} (Qty: {requested_qty} units)."
-    )
-    return jsonify({
-        "success": True,
-        "message": f"Order / Quote request for {sku} ({requested_qty} units) sent to store fulfillment team."
-    })
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT sku, name, quantity, unit_price
+            FROM items
+            WHERE UPPER(TRIM(sku)) = UPPER(TRIM(?))
+              AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (sku, tenant_id, tenant_id),
+        )
+        irow = cursor.fetchone()
+        if not irow:
+            return jsonify({"success": False, "message": f"Product '{sku}' not found in store catalog."}), 404
+
+        item_sku, item_name, avail_qty, unit_price = irow
+        avail_qty = int(avail_qty)
+        unit_price = float(unit_price)
+        if avail_qty <= 0:
+            return jsonify({"success": False, "message": f"'{item_name}' ({item_sku}) is currently Out of Stock."}), 400
+        if requested_qty > avail_qty:
+            return jsonify({
+                "success": False,
+                "message": f"Requested quantity ({requested_qty}) exceeds available store stock ({avail_qty} units) for {item_sku}.",
+            }), 400
+
+        actor = user.get("username", "client") if user else "client"
+        store_name = (user.get("store_name") or "").strip() if user else ""
+        if not store_name and tenant_id:
+            cursor.execute("SELECT store_name FROM users WHERE id = ? LIMIT 1", (tenant_id,))
+            srow = cursor.fetchone()
+            store_name = (srow[0] or "Store") if srow else "Store"
+        if not store_name:
+            store_name = "MEGA MART"
+
+        client_company = ""
+        if user and user.get("role") == "B2B Customer":
+            cursor.execute(
+                """
+                SELECT COALESCE(NULLIF(TRIM(company_name), ''), name)
+                FROM customers
+                WHERE login_user_id = ?
+                LIMIT 1
+                """,
+                (user["id"],),
+            )
+            crow = cursor.fetchone()
+            client_company = (crow[0] if crow else "") or user.get("company_name") or user.get("store_owner_name") or actor
+        else:
+            client_company = (user.get("company_name") or user.get("store_owner_name") or actor) if user else actor
+
+        cursor.execute("BEGIN IMMEDIATE;")
+        cursor.execute(
+            """
+            INSERT INTO b2b_order_requests
+                (store_owner_id, client_username, client_company, sku_code, item_name, requested_qty, unit_price, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')
+            """,
+            (tenant_id, actor, client_company, item_sku, item_name, requested_qty, round(unit_price, 2)),
+        )
+        req_id = cursor.lastrowid
+        cursor.execute("SELECT created_at FROM b2b_order_requests WHERE id = ?", (req_id,))
+        created_at = cursor.fetchone()[0]
+        conn.commit()
+
+        log_audit_event(
+            "CustomerPortal",
+            f"[B2BQuoteRequest] Order Request #{req_id} | Client: '{client_company}' ({actor}) | "
+            f"SKU: '{item_sku}' ({item_name}) | Qty: {requested_qty} | Unit Price: ₹{unit_price:.2f} | "
+            f"Timestamp: {created_at} | Sent to {store_name} billing desk (Stock reserved only at POS checkout).",
+        )
+        return jsonify({
+            "success": True,
+            "order_request": {
+                "id": req_id,
+                "store_owner_id": tenant_id,
+                "client_username": actor,
+                "client_company": client_company,
+                "sku_code": item_sku,
+                "item_name": item_name,
+                "requested_qty": requested_qty,
+                "unit_price": round(unit_price, 2),
+                "status": "Pending",
+                "created_at": created_at,
+            },
+            "message": f"Order request for {requested_qty}x {item_sku} sent to {store_name} billing desk.",
+        })
+    except Exception as e:
+        conn.rollback()
+        log_system_error("CustomerPortal", f"Order request failed: {e}")
+        return jsonify({"success": False, "message": f"Failed to submit order request: {e}"}), 500
+    finally:
+        conn.close()
 
 
 # =============================================================================

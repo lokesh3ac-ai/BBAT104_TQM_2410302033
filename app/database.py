@@ -345,6 +345,23 @@ def init_db():
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_vendor_dispatches_owner_status ON vendor_dispatches(store_owner_id, status);")
 
+    # 9. B2B Client Order Requests Table (Client Portal -> POS Express Billing Loop)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS b2b_order_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        store_owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        client_username TEXT NOT NULL,
+        client_company TEXT NOT NULL,
+        sku_code TEXT NOT NULL,
+        item_name TEXT NOT NULL,
+        requested_qty INTEGER NOT NULL CHECK(requested_qty > 0),
+        unit_price REAL NOT NULL CHECK(unit_price >= 0),
+        status TEXT NOT NULL CHECK(status IN ('Pending', 'Billed', 'Cancelled')) DEFAULT 'Pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_b2b_order_requests_owner_status ON b2b_order_requests(store_owner_id, status);")
+
     # =========================================================================
     # SEED 6-ROLE DEMO ACCOUNTS & LINKED ENTITY PROFILES
     # =========================================================================
