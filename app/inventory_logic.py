@@ -2,6 +2,7 @@ import re
 from app.database import get_connection
 from app.bug_tracker import log_bug_to_db, log_system_error
 
+
 def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_price: str, reorder_level: str = "5"):
     """
     Poka-Yoke Validation Layer (Q09 Target):
@@ -49,21 +50,23 @@ def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_p
     return sku, name, category, qty, price, reorder
 
 
-def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_id=None):
-    """Adds a new inventory item with strict exception handling and user scoping."""
+def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_id=None, supplier_name=""):
+    """Adds a new inventory item inside an atomic SQLite transaction with user scoping."""
     conn = None
     try:
         v_sku, v_name, v_cat, v_qty, v_price, v_reorder = validate_item_data(
             sku, name, category, quantity, unit_price, reorder_level
         )
+        v_supplier = str(supplier_name or "").strip()
         conn = get_connection()
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
         cursor.execute(
             """
-            INSERT INTO items (user_id, sku, name, category, quantity, unit_price, reorder_level)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO items (user_id, sku, name, category, quantity, unit_price, reorder_level, supplier_name)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (user_id, v_sku, v_name, v_cat, v_qty, v_price, v_reorder),
+            (user_id, v_sku, v_name, v_cat, v_qty, v_price, v_reorder, v_supplier),
         )
         conn.commit()
         return True, "Item added successfully."
@@ -107,32 +110,67 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
 
 def get_all_items(user_id=None):
     """Fetches inventory items scoped to user_id, or all items if user_id is None."""
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         if user_id is not None:
             cursor.execute(
                 "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at FROM items WHERE user_id = ? ORDER BY item_id DESC",
-                (user_id,)
+                (user_id,),
             )
         else:
             cursor.execute(
                 "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at FROM items ORDER BY item_id DESC"
             )
         rows = cursor.fetchall()
-        conn.close()
         return rows
     except Exception as e:
         log_system_error("InventoryLogic", f"Fetch error: {e}")
         return []
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
-def delete_item(identifier, user_id=None):
-    """Safely deletes an item by SKU or numeric item_id, scoped to user_id if provided."""
+def get_all_items_extended(user_id=None):
+    """Fetches inventory items including supplier_name, scoped to user_id."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        if user_id is not None:
+            cursor.execute(
+                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, ''), created_at FROM items WHERE user_id = ? ORDER BY item_id DESC",
+                (user_id,),
+            )
+        else:
+            cursor.execute(
+                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, ''), created_at FROM items ORDER BY item_id DESC"
+            )
+        rows = cursor.fetchall()
+        return rows
+    except Exception as e:
+        log_system_error("InventoryLogic", f"Extended fetch error: {e}")
+        return []
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def delete_item(identifier, user_id=None):
+    """Safely deletes an item inside an atomic transaction, scoped to user_id if provided."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
         id_str = str(identifier).strip()
         if user_id is not None:
             if id_str.isdigit():
@@ -144,12 +182,17 @@ def delete_item(identifier, user_id=None):
                 cursor.execute("DELETE FROM items WHERE item_id = ? OR sku = ?", (int(id_str), id_str))
             else:
                 cursor.execute("DELETE FROM items WHERE sku = ?", (id_str,))
-        
+
         conn.commit()
         if cursor.rowcount == 0:
             return False, f"Item '{identifier}' not found in database."
         return True, f"Item '{identifier}' deleted successfully."
     except Exception as e:
+        if conn:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         log_system_error("InventoryLogic", f"Delete error: {e}")
         log_bug_to_db("InventoryCRUD", "DeleteFailure", 3, str(e))
         return False, str(e)
@@ -162,17 +205,19 @@ def delete_item(identifier, user_id=None):
 
 
 def update_stock(sku: str, delta: int, user_id=None):
-    """Adjusts stock levels (Stock In / Stock Out) with lower bound Poka-Yoke check."""
+    """Adjusts stock levels inside an atomic IMMEDIATE transaction with lower bound Poka-Yoke check."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
         if user_id is not None:
             cursor.execute("SELECT quantity FROM items WHERE sku = ? AND user_id = ?", (sku, user_id))
         else:
             cursor.execute("SELECT quantity FROM items WHERE sku = ?", (sku,))
         row = cursor.fetchone()
         if not row:
+            conn.rollback()
             return False, "Item not found."
 
         current_qty = row[0]
@@ -216,11 +261,10 @@ def update_stock(sku: str, delta: int, user_id=None):
                 pass
 
 
-def update_item_details(sku: str, name: str, category: str, unit_price: str, reorder_level: str, user_id=None):
-    """Updates non-stock attributes of an existing item with validation, scoped to user_id."""
+def update_item_details(sku: str, name: str, category: str, unit_price: str, reorder_level: str, user_id=None, supplier_name=None):
+    """Updates non-stock attributes of an existing item atomically, scoped to user_id."""
     conn = None
     try:
-        # Validate input parameters
         name = str(name).strip()
         category = str(category).strip()
         if not name or len(name) < 2:
@@ -244,24 +288,47 @@ def update_item_details(sku: str, name: str, category: str, unit_price: str, reo
 
         conn = get_connection()
         cursor = conn.cursor()
-        if user_id is not None:
-            cursor.execute(
-                """
-                UPDATE items
-                SET name = ?, category = ?, unit_price = ?, reorder_level = ?
-                WHERE sku = ? AND user_id = ?
-                """,
-                (name, category, price, reorder, sku, user_id)
-            )
+        cursor.execute("BEGIN IMMEDIATE;")
+
+        if supplier_name is not None:
+            v_sup = str(supplier_name).strip()
+            if user_id is not None:
+                cursor.execute(
+                    """
+                    UPDATE items
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, supplier_name = ?
+                    WHERE sku = ? AND user_id = ?
+                    """,
+                    (name, category, price, reorder, v_sup, sku, user_id),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE items
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, supplier_name = ?
+                    WHERE sku = ?
+                    """,
+                    (name, category, price, reorder, v_sup, sku),
+                )
         else:
-            cursor.execute(
-                """
-                UPDATE items
-                SET name = ?, category = ?, unit_price = ?, reorder_level = ?
-                WHERE sku = ?
-                """,
-                (name, category, price, reorder, sku)
-            )
+            if user_id is not None:
+                cursor.execute(
+                    """
+                    UPDATE items
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?
+                    WHERE sku = ? AND user_id = ?
+                    """,
+                    (name, category, price, reorder, sku, user_id),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE items
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?
+                    WHERE sku = ?
+                    """,
+                    (name, category, price, reorder, sku),
+                )
         conn.commit()
         if cursor.rowcount == 0:
             return False, f"Item with SKU '{sku}' not found."
@@ -298,6 +365,7 @@ def update_item_details(sku: str, name: str, category: str, unit_price: str, reo
 
 def get_all_categories(user_id=None):
     """Returns list of distinct categories present in inventory for user_id."""
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -306,15 +374,21 @@ def get_all_categories(user_id=None):
         else:
             cursor.execute("SELECT DISTINCT category FROM items ORDER BY category ASC")
         rows = cursor.fetchall()
-        conn.close()
         distinct = [r[0] for r in rows if r[0]]
         return distinct if distinct else ["Peripherals", "Display", "Electronics", "Accessories"]
     except Exception:
         return ["Peripherals", "Display", "Electronics", "Accessories"]
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def get_inventory_statistics(user_id=None):
     """Computes high-level KPI metrics for the inventory dashboard, optionally filtered by user_id."""
+    conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
@@ -333,13 +407,12 @@ def get_inventory_statistics(user_id=None):
         else:
             cursor.execute(query)
         row = cursor.fetchone()
-        conn.close()
         return {
             "total_skus": row[0] or 0,
             "total_units": row[1] or 0,
             "total_valuation": float(row[2] or 0.0),
             "low_stock_count": row[3] or 0,
-            "out_of_stock_count": row[4] or 0
+            "out_of_stock_count": row[4] or 0,
         }
     except Exception as e:
         log_system_error("InventoryLogic", f"Stats calculation error: {e}")
@@ -348,5 +421,11 @@ def get_inventory_statistics(user_id=None):
             "total_units": 0,
             "total_valuation": 0.0,
             "low_stock_count": 0,
-            "out_of_stock_count": 0
+            "out_of_stock_count": 0,
         }
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass

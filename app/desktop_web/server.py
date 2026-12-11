@@ -13,9 +13,10 @@ from app.inventory_logic import (
     delete_item,
     update_item_details,
     get_all_items,
+    get_all_items_extended,
     get_all_categories,
     get_inventory_statistics,
-    validate_item_data
+    validate_item_data,
 )
 from app.bug_tracker import (
     get_all_bugs,
@@ -24,7 +25,7 @@ from app.bug_tracker import (
     clear_resolved_bugs,
     get_bug_statistics,
     log_bug_to_db,
-    log_system_error
+    log_system_error,
 )
 from app.database import get_connection, VALID_ROLES
 from app.auth import (
@@ -37,7 +38,7 @@ from app.auth import (
     create_staff_user,
     list_staff_users,
     toggle_staff_status,
-    delete_staff_user
+    delete_staff_user,
 )
 
 TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "templates")
@@ -48,8 +49,10 @@ app.secret_key = "inventory-mgmt-system-secret-key-2026"
 
 # Disable verbose logging in production desktop mode
 import logging
-log = logging.getLogger('werkzeug')
+
+log = logging.getLogger("werkzeug")
 log.setLevel(logging.ERROR)
+
 
 def get_current_user():
     """Returns the authenticated user dict from session or auth headers."""
@@ -63,11 +66,12 @@ def get_current_user():
             return profile
     return None
 
+
 def get_request_user_id():
     """
     Returns the tenant Store Administrator's user ID for multi-tenant data isolation.
-    If the current user is staff (created_by is not None), returns created_by (the store owner's ID).
-    If the current user is store owner/admin, returns user['id'].
+    All 6 roles linked to a store (Admin, Manager, Cashier, TQM Auditor, B2B Customer, Supplier)
+    resolve to the same parent store_owner_id / tenant_id so stock remains 100% synchronized.
     """
     user = get_current_user()
     if user and user.get("id"):
@@ -86,10 +90,11 @@ def get_request_user_id():
             pass
     return None
 
+
 def require_roles(*allowed_roles):
     """
-    Route decorator ensuring the request is authenticated and the user has one of the allowed roles.
-    Returns HTTP 401 if unauthenticated, or HTTP 403 Forbidden if role is unauthorized.
+    Route decorator ensuring the request is authenticated and the user holds an allowed role.
+    Logs a Poka-Yoke security event and returns HTTP 403 Forbidden on unauthorized role attempts.
     """
     def decorator(fn):
         @wraps(fn)
@@ -99,10 +104,15 @@ def require_roles(*allowed_roles):
                 return jsonify({"success": False, "message": "Authentication required. Please sign in."}), 401
             role = user.get("role", "")
             if allowed_roles and role not in allowed_roles:
-                return jsonify({
-                    "success": False,
-                    "message": f"Access Denied (403 Forbidden): Your role '{role}' is not authorized. Required: {', '.join(allowed_roles)}."
-                }), 403
+                msg = (
+                    f"Access Denied (403 Forbidden): Your role '{role}' is not authorized. "
+                    f"Required: {', '.join(allowed_roles)}."
+                )
+                # Log Poka-Yoke Security Event for Audit Console & Defect Tracker
+                audit_detail = f"User '{user.get('username')}' (Role: {role}) blocked from {request.method} {request.path}"
+                log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
+                log_bug_to_db("RBACGuard", "UnauthorizedRoleAccess", 4, audit_detail)
+                return jsonify({"success": False, "message": msg}), 403
             return fn(*args, **kwargs)
         return wrapper
     return decorator
@@ -132,7 +142,7 @@ def api_register():
     return jsonify({
         "success": True,
         "message": f"Welcome, {username}! Account registered as Store Administrator.",
-        "user": result
+        "user": result,
     })
 
 
@@ -153,7 +163,7 @@ def api_login():
     return jsonify({
         "success": True,
         "message": f"Welcome back, {result['username']} ({result['role']})!",
-        "user": result
+        "user": result,
     })
 
 
@@ -183,7 +193,7 @@ def api_update_store():
     data = request.json or {}
     user = get_current_user()
     username = data.get("username") or (user.get("username") if user else None)
-    
+
     if not username:
         return jsonify({"success": False, "message": "User session not found."}), 401
 
@@ -218,7 +228,7 @@ def api_delete_account():
 
 
 # =============================================================================
-# STAFF MANAGEMENT REST APIS (STORE ADMINISTRATOR ONLY)
+# STAFF & EXTERNAL PARTNER MANAGEMENT APIS (STORE ADMINISTRATOR ONLY)
 # =============================================================================
 @app.route("/api/staff", methods=["GET"])
 @require_roles("Store Administrator")
@@ -238,15 +248,16 @@ def api_create_staff():
     username = data.get("username", "")
     password = data.get("password", "")
     role = data.get("role", "Inventory Manager")
+    entity_name = data.get("entity_name", "")
 
-    success, result = create_staff_user(admin_id, username, password, role)
+    success, result = create_staff_user(admin_id, username, password, role, entity_name=entity_name)
     if not success:
         return jsonify({"success": False, "message": result}), 400
 
     return jsonify({
         "success": True,
-        "message": f"Staff user '{username}' created with role '{role}'.",
-        "staff": result
+        "message": f"Account '{username}' created with role '{role}'.",
+        "staff": result,
     })
 
 
@@ -277,14 +288,17 @@ def api_delete_staff(staff_id):
 # INVENTORY REST APIS
 # =============================================================================
 @app.route("/api/inventory", methods=["GET"])
+@require_roles("Store Administrator", "Inventory Manager", "Billing Cashier", "B2B Customer")
 def api_get_inventory():
+    user = get_current_user()
+    role = user.get("role", "") if user else ""
     user_id = get_request_user_id()
-    items = get_all_items(user_id=user_id)
+    items = get_all_items_extended(user_id=user_id)
     result = []
     for item in items:
-        item_id, sku, name, cat, qty, price, reorder, created = item
+        item_id, sku, name, cat, qty, price, reorder, supplier_name, created = item
         total_val = qty * price
-        
+
         if qty == 0:
             status = "Out of Stock"
             badge = "danger"
@@ -295,7 +309,7 @@ def api_get_inventory():
             status = "Healthy"
             badge = "success"
 
-        result.append({
+        entry = {
             "id": item_id,
             "sku": sku,
             "name": name,
@@ -306,8 +320,12 @@ def api_get_inventory():
             "reorder_level": reorder,
             "status": status,
             "badge": badge,
-            "created_at": created
-        })
+            "created_at": created,
+        }
+        # Only expose supplier mapping to internal store governance/inventory staff
+        if role in ("Store Administrator", "Inventory Manager"):
+            entry["supplier_name"] = supplier_name
+        result.append(entry)
     return jsonify({"success": True, "items": result, "count": len(result)})
 
 
@@ -321,9 +339,12 @@ def api_add_item():
     quantity = data.get("quantity", "0")
     unit_price = data.get("unit_price", "0")
     reorder_level = data.get("reorder_level", "5")
+    supplier_name = data.get("supplier_name", "")
     user_id = get_request_user_id()
 
-    success, msg = add_item(sku, name, category, quantity, unit_price, reorder_level, user_id=user_id)
+    success, msg = add_item(
+        sku, name, category, quantity, unit_price, reorder_level, user_id=user_id, supplier_name=supplier_name
+    )
     return jsonify({"success": success, "message": msg}), (200 if success else 400)
 
 
@@ -351,9 +372,12 @@ def api_update_item():
     category = data.get("category", "")
     unit_price = data.get("unit_price", "0")
     reorder_level = data.get("reorder_level", "5")
+    supplier_name = data.get("supplier_name", None)
     user_id = get_request_user_id()
 
-    success, msg = update_item_details(sku, name, category, unit_price, reorder_level, user_id=user_id)
+    success, msg = update_item_details(
+        sku, name, category, unit_price, reorder_level, user_id=user_id, supplier_name=supplier_name
+    )
     return jsonify({"success": success, "message": msg}), (200 if success else 400)
 
 
@@ -366,6 +390,7 @@ def api_delete_item(sku):
 
 
 @app.route("/api/categories", methods=["GET"])
+@require_roles("Store Administrator", "Inventory Manager", "Billing Cashier", "B2B Customer")
 def api_get_categories():
     user_id = get_request_user_id()
     cats = get_all_categories(user_id=user_id)
@@ -373,15 +398,47 @@ def api_get_categories():
 
 
 # =============================================================================
-# GOODS RECEIPT NOTES (GRN) INWARDING APIS
+# GOODS RECEIPT NOTES (GRN) INWARDING & VENDOR DIRECTORY APIS
 # =============================================================================
+@app.route("/api/vendors", methods=["GET"])
+@require_roles("Store Administrator", "Inventory Manager")
+def api_list_vendors():
+    user_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT vendor_id, vendor_name, contact_person, email, phone, supplied_categories
+            FROM vendors
+            WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
+            ORDER BY vendor_name ASC
+            """,
+            (user_id, user_id),
+        )
+        vendors = [
+            {
+                "vendor_id": r[0],
+                "vendor_name": r[1],
+                "contact_person": r[2],
+                "email": r[3],
+                "phone": r[4],
+                "supplied_categories": r[5],
+            }
+            for r in cursor.fetchall()
+        ]
+        return jsonify({"success": True, "vendors": vendors})
+    finally:
+        conn.close()
+
+
 @app.route("/api/inventory/grn", methods=["POST"])
 @require_roles("Store Administrator", "Inventory Manager")
 def api_inward_grn():
     data = request.json or {}
     sku = data.get("sku", "").strip()
     supplier_name = data.get("supplier_name", "").strip()
-    
+
     try:
         received_qty = int(data.get("received_qty", 0))
     except (ValueError, TypeError):
@@ -409,24 +466,39 @@ def api_inward_grn():
     if not grn_number:
         grn_number = f"GRN-{datetime.now().strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
 
-    # Check if SKU exists for this store
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT item_id, quantity, name FROM items WHERE sku = ? AND (user_id = ? OR (? IS NULL AND user_id IS NULL))", (sku, user_id, user_id))
+        cursor.execute("BEGIN IMMEDIATE;")
+        cursor.execute(
+            "SELECT item_id, quantity, name, COALESCE(supplier_name, '') FROM items WHERE sku = ? AND (user_id = ? OR (? IS NULL AND user_id IS NULL))",
+            (sku, user_id, user_id),
+        )
         item_row = cursor.fetchone()
         if not item_row:
+            conn.rollback()
             return jsonify({"success": False, "message": f"SKU '{sku}' not found in your inventory catalog. Please register SKU first."}), 404
 
-        # Inward stock
-        cursor.execute("""
+        cursor.execute(
+            """
             INSERT INTO goods_receipts (user_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by)
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, (user_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by))
+            """,
+            (user_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by),
+        )
 
-        cursor.execute("""
-            UPDATE items SET quantity = quantity + ? WHERE item_id = ?
-        """, (received_qty, item_row[0]))
+        # Update quantity atomically and link supplier_name if empty
+        existing_sup = item_row[3]
+        if not existing_sup:
+            cursor.execute(
+                "UPDATE items SET quantity = quantity + ?, supplier_name = ? WHERE item_id = ?",
+                (received_qty, supplier_name, item_row[0]),
+            )
+        else:
+            cursor.execute(
+                "UPDATE items SET quantity = quantity + ? WHERE item_id = ?",
+                (received_qty, item_row[0]),
+            )
 
         conn.commit()
 
@@ -434,9 +506,11 @@ def api_inward_grn():
             "success": True,
             "message": f"GRN {grn_number}: Inwarded {received_qty} units of {sku} ({item_row[2]}) from {supplier_name}.",
             "grn_number": grn_number,
-            "new_stock": item_row[1] + received_qty
+            "new_stock": item_row[1] + received_qty,
         })
     except Exception as e:
+        conn.rollback()
+        log_system_error("GRN", f"GRN Inwarding failed: {e}")
         return jsonify({"success": False, "message": f"GRN Inwarding failed: {e}"}), 500
     finally:
         conn.close()
@@ -449,12 +523,15 @@ def api_grn_history():
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT grn_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by, received_at
             FROM goods_receipts
             WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
             ORDER BY grn_id DESC LIMIT 50
-        """, (user_id, user_id))
+            """,
+            (user_id, user_id),
+        )
         rows = cursor.fetchall()
         grns = []
         for r in rows:
@@ -465,9 +542,9 @@ def api_grn_history():
                 "sku": r[3],
                 "received_qty": r[4],
                 "unit_cost": r[5],
-                "total_cost": r[4] * r[5],
+                "total_cost": round(r[4] * r[5], 2),
                 "inwarded_by": r[6],
-                "received_at": r[7]
+                "received_at": r[7],
             })
         return jsonify({"success": True, "grns": grns})
     finally:
@@ -475,16 +552,49 @@ def api_grn_history():
 
 
 # =============================================================================
-# POINT OF SALE (POS) / EXPRESS BILLING APIS
+# POINT OF SALE (POS) / EXPRESS BILLING & CUSTOMER DIRECTORY APIS
 # =============================================================================
+@app.route("/api/customers", methods=["GET"])
+@require_roles("Store Administrator", "Billing Cashier")
+def api_list_customers():
+    user_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT customer_id, name, company_name, email, phone, credit_limit, outstanding_balance
+            FROM customers
+            WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
+            ORDER BY name ASC
+            """,
+            (user_id, user_id),
+        )
+        customers = [
+            {
+                "customer_id": r[0],
+                "name": r[1],
+                "company_name": r[2],
+                "email": r[3],
+                "phone": r[4],
+                "credit_limit": float(r[5] or 0.0),
+                "outstanding_balance": float(r[6] or 0.0),
+            }
+            for r in cursor.fetchall()
+        ]
+        return jsonify({"success": True, "customers": customers})
+    finally:
+        conn.close()
+
+
 @app.route("/api/pos/checkout", methods=["POST"])
 @require_roles("Store Administrator", "Billing Cashier")
 def api_pos_checkout():
     """
-    Executes an express sales transaction:
-    - Validates cart line items and checks inventory availability (Poka-Yoke).
+    Executes an atomic sales transaction inside BEGIN IMMEDIATE:
+    - Validates cart items and checks inventory availability (Poka-Yoke).
     - Deducts stock atomically for each purchased item.
-    - Records sale in SQLite `sales` table.
+    - Links optional registered B2B customer & updates outstanding_balance on Credit orders.
     - Generates printable receipt data with unique invoice number.
     """
     data = request.json or {}
@@ -492,9 +602,18 @@ def api_pos_checkout():
     if not cart_items or not isinstance(cart_items, list):
         return jsonify({"success": False, "message": "Cart is empty. Please add items before checking out."}), 400
 
+    customer_id = data.get("customer_id")
+    if customer_id in ("", None):
+        customer_id = None
+    else:
+        try:
+            customer_id = int(customer_id)
+        except (ValueError, TypeError):
+            customer_id = None
+
     customer_name = str(data.get("customer_name", "Walk-in Customer")).strip() or "Walk-in Customer"
     payment_method = str(data.get("payment_method", "Cash")).strip()
-    if payment_method not in ("Cash", "Card", "UPI"):
+    if payment_method not in ("Cash", "Card", "UPI", "Credit"):
         payment_method = "Cash"
 
     try:
@@ -503,7 +622,7 @@ def api_pos_checkout():
         discount = 0.0
 
     try:
-        tax_rate = max(0.0, float(data.get("tax_rate", 0.0))) # e.g. 0.05 for 5%
+        tax_rate = max(0.0, float(data.get("tax_rate", 0.0)))
     except (ValueError, TypeError):
         tax_rate = 0.0
 
@@ -514,6 +633,18 @@ def api_pos_checkout():
     conn = get_connection()
     try:
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
+
+        if customer_id is not None:
+            cursor.execute(
+                "SELECT customer_id, name FROM customers WHERE customer_id = ? AND (user_id = ? OR (? IS NULL AND user_id IS NULL))",
+                (customer_id, user_id, user_id),
+            )
+            crow = cursor.fetchone()
+            if not crow:
+                conn.rollback()
+                return jsonify({"success": False, "message": "Selected customer account not found for this store."}), 404
+            customer_name = crow[1]
 
         # Step 1: Pre-validation of all items in cart
         subtotal = 0.0
@@ -526,22 +657,28 @@ def api_pos_checkout():
                 qty = 1
 
             if qty <= 0:
+                conn.rollback()
                 return jsonify({"success": False, "message": f"Invalid quantity ({qty}) for SKU '{sku}'."}), 400
 
-            cursor.execute("""
+            cursor.execute(
+                """
                 SELECT item_id, sku, name, quantity, unit_price
                 FROM items
                 WHERE sku = ? AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
-            """, (sku, user_id, user_id))
+                """,
+                (sku, user_id, user_id),
+            )
             row = cursor.fetchone()
             if not row:
+                conn.rollback()
                 return jsonify({"success": False, "message": f"SKU '{sku}' does not exist in store catalog."}), 404
 
             item_id, i_sku, i_name, current_stock, unit_price = row
             if current_stock < qty:
+                conn.rollback()
                 return jsonify({
                     "success": False,
-                    "message": f"Insufficient stock for '{i_name}' ({i_sku}). Requested: {qty}, Available: {current_stock}."
+                    "message": f"Insufficient stock for '{i_name}' ({i_sku}). Requested: {qty}, Available: {current_stock}.",
                 }), 400
 
             item_subtotal = round(qty * unit_price, 2)
@@ -552,53 +689,70 @@ def api_pos_checkout():
                 "name": i_name,
                 "quantity": qty,
                 "unit_price": unit_price,
-                "total": item_subtotal
+                "total": item_subtotal,
             })
 
         subtotal = round(subtotal, 2)
         tax = round(subtotal * tax_rate, 2)
         total_amount = max(0.0, round(subtotal + tax - discount, 2))
+        payment_status = "Pending" if payment_method == "Credit" else "Paid"
 
         # Step 2: Atomic stock deduction
         for v_item in verified_items:
-            cursor.execute("""
+            cursor.execute(
+                """
                 UPDATE items
                 SET quantity = quantity - ?
                 WHERE item_id = ?
-            """, (v_item["quantity"], v_item["item_id"]))
+                """,
+                (v_item["quantity"], v_item["item_id"]),
+            )
 
         # Step 3: Record transaction in `sales`
         invoice_number = f"INV-{datetime.now().strftime('%Y%m%d')}-{random.randint(10000, 99999)}"
         items_json = json.dumps(verified_items)
 
-        cursor.execute("""
-            INSERT INTO sales (user_id, cashier_username, invoice_number, customer_name, payment_method, subtotal, tax, discount, total_amount, items_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (user_id, cashier_username, invoice_number, customer_name, payment_method, subtotal, tax, discount, total_amount, items_json))
+        cursor.execute(
+            """
+            INSERT INTO sales (user_id, customer_id, cashier_username, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, customer_id, cashier_username, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json),
+        )
+
+        # Update customer outstanding balance if billed on Credit
+        if customer_id is not None and payment_method == "Credit":
+            cursor.execute(
+                "UPDATE customers SET outstanding_balance = COALESCE(outstanding_balance, 0) + ? WHERE customer_id = ?",
+                (total_amount, customer_id),
+            )
 
         conn.commit()
 
         sale_record = {
             "invoice_number": invoice_number,
+            "customer_id": customer_id,
             "customer_name": customer_name,
             "payment_method": payment_method,
+            "payment_status": payment_status,
             "cashier": cashier_username,
             "subtotal": subtotal,
             "tax": tax,
             "discount": discount,
             "total_amount": total_amount,
             "items": verified_items,
-            "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            "date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
         return jsonify({
             "success": True,
             "message": f"Checkout complete! Invoice #{invoice_number} created.",
             "invoice_number": invoice_number,
-            "sale": sale_record
+            "sale": sale_record,
         })
     except Exception as e:
         conn.rollback()
+        log_system_error("POSCheckout", f"Checkout failed: {e}")
         return jsonify({"success": False, "message": f"Checkout failed: {e}"}), 500
     finally:
         conn.close()
@@ -611,12 +765,15 @@ def api_pos_history():
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT sale_id, cashier_username, invoice_number, customer_name, payment_method, subtotal, tax, discount, total_amount, items_json, created_at
+        cursor.execute(
+            """
+            SELECT sale_id, cashier_username, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json, created_at
             FROM sales
             WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
             ORDER BY sale_id DESC LIMIT 50
-        """, (user_id, user_id))
+            """,
+            (user_id, user_id),
+        )
         rows = cursor.fetchall()
         sales = []
         for r in rows:
@@ -626,12 +783,13 @@ def api_pos_history():
                 "invoice_number": r[2],
                 "customer_name": r[3],
                 "payment_method": r[4],
-                "subtotal": r[5],
-                "tax": r[6],
-                "discount": r[7],
-                "total_amount": r[8],
-                "items": json.loads(r[9]) if r[9] else [],
-                "created_at": r[10]
+                "payment_status": r[5] or "Paid",
+                "subtotal": r[6],
+                "tax": r[7],
+                "discount": r[8],
+                "total_amount": r[9],
+                "items": json.loads(r[10]) if r[10] else [],
+                "created_at": r[11],
             })
         return jsonify({"success": True, "sales": sales})
     finally:
@@ -645,11 +803,14 @@ def api_pos_receipt(invoice_number):
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT sale_id, cashier_username, invoice_number, customer_name, payment_method, subtotal, tax, discount, total_amount, items_json, created_at
+        cursor.execute(
+            """
+            SELECT sale_id, cashier_username, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json, created_at
             FROM sales
             WHERE invoice_number = ? AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
-        """, (invoice_number, user_id, user_id))
+            """,
+            (invoice_number, user_id, user_id),
+        )
         r = cursor.fetchone()
         if not r:
             return jsonify({"success": False, "message": f"Invoice '{invoice_number}' not found."}), 404
@@ -660,16 +821,442 @@ def api_pos_receipt(invoice_number):
             "invoice_number": r[2],
             "customer_name": r[3],
             "payment_method": r[4],
-            "subtotal": r[5],
-            "tax": r[6],
-            "discount": r[7],
-            "total_amount": r[8],
-            "items": json.loads(r[9]) if r[9] else [],
-            "created_at": r[10]
+            "payment_status": r[5] or "Paid",
+            "subtotal": r[6],
+            "tax": r[7],
+            "discount": r[8],
+            "total_amount": r[9],
+            "items": json.loads(r[10]) if r[10] else [],
+            "created_at": r[11],
         }
         return jsonify({"success": True, "receipt": receipt})
     finally:
         conn.close()
+
+
+# =============================================================================
+# ROLE 5: B2B WHOLESALE CUSTOMER PORTAL APIS
+# =============================================================================
+@app.route("/api/customer/catalog", methods=["GET"])
+@require_roles("B2B Customer", "Store Administrator")
+def api_customer_catalog():
+    """Live store catalog synced to main inventory, showing selling prices & stock availability only."""
+    user_id = get_request_user_id()
+    items = get_all_items(user_id=user_id)
+    catalog = []
+    for item in items:
+        item_id, sku, name, cat, qty, price, reorder, created = item
+        if qty == 0:
+            availability = "Out of Stock"
+            badge = "danger"
+        elif qty <= reorder:
+            availability = "Low Stock"
+            badge = "warning"
+        else:
+            availability = "In Stock"
+            badge = "success"
+
+        catalog.append({
+            "id": item_id,
+            "sku": sku,
+            "name": name,
+            "category": cat,
+            "quantity": qty,
+            "unit_price": price,
+            "availability": availability,
+            "badge": badge,
+        })
+    return jsonify({"success": True, "catalog": catalog, "count": len(catalog)})
+
+
+@app.route("/api/customer/invoices", methods=["GET"])
+@require_roles("B2B Customer")
+def api_customer_invoices():
+    """Strictly scoped purchase ledger & outstanding balance for the logged-in B2B Customer."""
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT customer_id, name, company_name, email, phone, credit_limit, outstanding_balance
+            FROM customers
+            WHERE login_user_id = ?
+            LIMIT 1
+            """,
+            (user["id"],),
+        )
+        crow = cursor.fetchone()
+        if not crow:
+            return jsonify({"success": False, "message": "Customer profile is not linked to this account."}), 404
+
+        cust_id, c_name, c_company, c_email, c_phone, c_limit, c_balance = crow
+        cursor.execute(
+            """
+            SELECT sale_id, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json, created_at
+            FROM sales
+            WHERE user_id = ? AND customer_id = ?
+            ORDER BY sale_id DESC
+            """,
+            (tenant_id, cust_id),
+        )
+        rows = cursor.fetchall()
+        invoices = []
+        total_spend = 0.0
+        pending_count = 0
+        for r in rows:
+            amt = float(r[8] or 0.0)
+            p_status = r[4] or "Paid"
+            total_spend += amt
+            if p_status != "Paid":
+                pending_count += 1
+            invoices.append({
+                "id": r[0],
+                "invoice_number": r[1],
+                "customer_name": r[2],
+                "payment_method": r[3],
+                "payment_status": p_status,
+                "subtotal": r[5],
+                "tax": r[6],
+                "discount": r[7],
+                "total_amount": amt,
+                "items": json.loads(r[9]) if r[9] else [],
+                "created_at": r[10],
+            })
+
+        return jsonify({
+            "success": True,
+            "customer": {
+                "customer_id": cust_id,
+                "name": c_name,
+                "company_name": c_company,
+                "email": c_email,
+                "phone": c_phone,
+                "credit_limit": float(c_limit or 0.0),
+                "outstanding_balance": float(c_balance or 0.0),
+                "total_spend": round(total_spend, 2),
+                "order_count": len(invoices),
+                "pending_count": pending_count,
+            },
+            "invoices": invoices,
+        })
+    finally:
+        conn.close()
+
+
+@app.route("/api/customer/receipt/<invoice_number>", methods=["GET"])
+@require_roles("B2B Customer")
+def api_customer_receipt(invoice_number):
+    """Returns receipt only if it belongs to the authenticated B2B customer."""
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT customer_id FROM customers WHERE login_user_id = ? LIMIT 1", (user["id"],))
+        crow = cursor.fetchone()
+        if not crow:
+            return jsonify({"success": False, "message": "Customer profile not found."}), 404
+        cust_id = crow[0]
+
+        cursor.execute(
+            """
+            SELECT sale_id, cashier_username, invoice_number, customer_name, payment_method, payment_status, subtotal, tax, discount, total_amount, items_json, created_at, customer_id
+            FROM sales
+            WHERE invoice_number = ? AND user_id = ?
+            """,
+            (invoice_number, tenant_id),
+        )
+        r = cursor.fetchone()
+        if not r:
+            return jsonify({"success": False, "message": f"Invoice '{invoice_number}' not found."}), 404
+        if r[12] != cust_id:
+            log_system_error("RBACGuard", f"403 Forbidden: B2B Customer '{user.get('username')}' attempted to view foreign invoice {invoice_number}")
+            return jsonify({"success": False, "message": "Access Denied (403 Forbidden): Invoice belongs to another customer."}), 403
+
+        return jsonify({
+            "success": True,
+            "receipt": {
+                "id": r[0],
+                "cashier": r[1],
+                "invoice_number": r[2],
+                "customer_name": r[3],
+                "payment_method": r[4],
+                "payment_status": r[5] or "Paid",
+                "subtotal": r[6],
+                "tax": r[7],
+                "discount": r[8],
+                "total_amount": r[9],
+                "items": json.loads(r[10]) if r[10] else [],
+                "created_at": r[11],
+            },
+        })
+    finally:
+        conn.close()
+
+
+# =============================================================================
+# ROLE 6: SUPPLIER / VENDOR PORTAL APIS
+# =============================================================================
+@app.route("/api/vendor/replenishment", methods=["GET"])
+@require_roles("Supplier")
+def api_vendor_replenishment():
+    """
+    Returns live replenishment alerts and supplied SKUs scoped strictly to the logged-in Supplier.
+    Excludes retail selling prices and other vendors' catalog items.
+    """
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT vendor_id, vendor_name, contact_person, email, phone, supplied_categories
+            FROM vendors
+            WHERE login_user_id = ?
+            LIMIT 1
+            """,
+            (user["id"],),
+        )
+        vrow = cursor.fetchone()
+        if not vrow:
+            return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
+
+        v_id, v_name, v_contact, v_email, v_phone, v_cats = vrow
+
+        cursor.execute(
+            """
+            SELECT DISTINCT i.item_id, i.sku, i.name, i.category, i.quantity, i.reorder_level, i.created_at
+            FROM items i
+            WHERE i.user_id = ?
+              AND (
+                i.supplier_name = ? COLLATE NOCASE
+                OR i.sku IN (
+                    SELECT DISTINCT sku FROM goods_receipts WHERE user_id = ? AND supplier_name = ? COLLATE NOCASE
+                )
+              )
+            ORDER BY (i.quantity <= i.reorder_level) DESC, i.quantity ASC, i.sku ASC
+            """,
+            (tenant_id, v_name, tenant_id, v_name),
+        )
+        rows = cursor.fetchall()
+        supplied_items = []
+        low_stock_alerts = []
+        for r in rows:
+            qty = int(r[4])
+            reorder = int(r[5])
+            needs_replenish = qty <= reorder
+            status = "Out of Stock" if qty == 0 else ("Low Stock - Replenish" if needs_replenish else "Healthy")
+            item_entry = {
+                "id": r[0],
+                "sku": r[1],
+                "name": r[2],
+                "category": r[3],
+                "quantity": qty,
+                "reorder_level": reorder,
+                "deficit": max(0, (reorder * 2) - qty) if needs_replenish else 0,
+                "needs_replenishment": needs_replenish,
+                "status": status,
+                "updated_at": r[6],
+            }
+            supplied_items.append(item_entry)
+            if needs_replenish:
+                low_stock_alerts.append(item_entry)
+
+        return jsonify({
+            "success": True,
+            "vendor": {
+                "vendor_id": v_id,
+                "vendor_name": v_name,
+                "contact_person": v_contact,
+                "email": v_email,
+                "phone": v_phone,
+                "supplied_categories": v_cats,
+            },
+            "low_stock_alerts": low_stock_alerts,
+            "supplied_items": supplied_items,
+            "counts": {
+                "total_supplied": len(supplied_items),
+                "alerts_count": len(low_stock_alerts),
+            },
+        })
+    finally:
+        conn.close()
+
+
+@app.route("/api/vendor/grns", methods=["GET"])
+@require_roles("Supplier")
+def api_vendor_grns():
+    """Returns confirmed Goods Receipt Notes (GRNs) strictly for the logged-in vendor."""
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT vendor_id, vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
+        vrow = cursor.fetchone()
+        if not vrow:
+            return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
+        v_name = vrow[1]
+
+        cursor.execute(
+            """
+            SELECT grn_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by, received_at
+            FROM goods_receipts
+            WHERE user_id = ? AND supplier_name = ? COLLATE NOCASE
+            ORDER BY grn_id DESC
+            """,
+            (tenant_id, v_name),
+        )
+        rows = cursor.fetchall()
+        grns = []
+        total_units = 0
+        total_value = 0.0
+        for r in rows:
+            qty = int(r[4])
+            cost = float(r[5])
+            line_val = round(qty * cost, 2)
+            total_units += qty
+            total_value += line_val
+            grns.append({
+                "id": r[0],
+                "grn_number": r[1],
+                "supplier_name": r[2],
+                "sku": r[3],
+                "received_qty": qty,
+                "unit_cost": cost,
+                "total_cost": line_val,
+                "inwarded_by": r[6],
+                "received_at": r[7],
+            })
+
+        return jsonify({
+            "success": True,
+            "vendor_name": v_name,
+            "grns": grns,
+            "summary": {
+                "total_grns": len(grns),
+                "total_units_supplied": total_units,
+                "total_inwarded_value": round(total_value, 2),
+            },
+        })
+    finally:
+        conn.close()
+
+
+# =============================================================================
+# ROLE 4: SQC & PARETO ANALYTICS + COMPLIANCE AUDIT EXPORT APIS
+# =============================================================================
+@app.route("/api/analytics/sqc", methods=["GET"])
+@require_roles("Store Administrator", "TQM Auditor", "Inventory Manager")
+def api_sqc_analytics():
+    """Computes SQC & Pareto 80/20 defect breakdown and Poka-Yoke audit compliance metrics."""
+    user_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+
+        # Total & status counts
+        bug_stats = get_bug_statistics()
+        total = bug_stats["total_bugs"]
+        resolved = bug_stats["resolved_bugs"]
+        resolution_rate = round((resolved / total) * 100, 1) if total > 0 else 100.0
+
+        # Pareto breakdown by defect_type
+        cursor.execute(
+            """
+            SELECT defect_type, COUNT(*) as cnt, AVG(severity) as avg_sev
+            FROM bug_reports
+            GROUP BY defect_type
+            ORDER BY cnt DESC
+            """
+        )
+        pareto_rows = cursor.fetchall()
+        pareto = []
+        cumulative = 0
+        for dtype, cnt, avg_sev in pareto_rows:
+            cumulative += cnt
+            pct = round((cnt / total) * 100, 1) if total > 0 else 0.0
+            cum_pct = round((cumulative / total) * 100, 1) if total > 0 else 0.0
+            pareto.append({
+                "defect_type": dtype,
+                "count": cnt,
+                "percentage": pct,
+                "cumulative_percentage": cum_pct,
+                "avg_severity": round(float(avg_sev or 0), 1),
+                "vital_few": cum_pct <= 85.0 or len(pareto) == 0,
+            })
+
+        # Severity distribution
+        cursor.execute(
+            """
+            SELECT severity, COUNT(*)
+            FROM bug_reports
+            GROUP BY severity
+            ORDER BY severity DESC
+            """
+        )
+        severity_dist = {str(s): c for s, c in cursor.fetchall()}
+        critical_count = sum(c for s, c in severity_dist.items() if int(s) >= 4)
+
+        # Module breakdown
+        cursor.execute(
+            """
+            SELECT module_name, COUNT(*) as cnt
+            FROM bug_reports
+            GROUP BY module_name
+            ORDER BY cnt DESC
+            """
+        )
+        by_module = [{"module": m, "count": c} for m, c in cursor.fetchall()]
+
+        inv_stats = get_inventory_statistics(user_id=user_id)
+
+        return jsonify({
+            "success": True,
+            "summary": {
+                "total_bugs": total,
+                "open_bugs": bug_stats["open_bugs"],
+                "in_progress_bugs": bug_stats["in_progress_bugs"],
+                "resolved_bugs": resolved,
+                "critical_bugs": critical_count,
+                "resolution_rate": f"{resolution_rate}%",
+                "interception_rate": "100%",
+                "rpn_reduction": "93.1%",
+            },
+            "pareto": pareto,
+            "severity_distribution": severity_dist,
+            "by_module": by_module,
+            "inventory_health": {
+                "total_skus": inv_stats["total_skus"],
+                "low_stock_count": inv_stats["low_stock_count"],
+                "out_of_stock_count": inv_stats["out_of_stock_count"],
+            },
+        })
+    finally:
+        conn.close()
+
+
+@app.route("/api/audit/export/csv", methods=["GET"])
+@require_roles("Store Administrator", "TQM Auditor")
+def api_export_audit_csv():
+    """Exports TQM Defect & Compliance Audit Log CSV report."""
+    bugs = get_all_bugs()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Bug ID", "Module", "Defect Classification", "Severity", "Status", "Description", "Logged At"])
+    for b in bugs:
+        b_id, mod, dtype, sev, desc, status, logged_at = b
+        writer.writerow([b_id, mod, dtype, sev, status, desc, logged_at])
+
+    output.seek(0)
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment;filename=TQM_Audit_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"},
+    )
 
 
 # =============================================================================
@@ -682,29 +1269,35 @@ def api_get_financials():
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        
-        # Valuation & stock
-        cursor.execute("""
+
+        cursor.execute(
+            """
             SELECT COUNT(*), COALESCE(SUM(quantity), 0), COALESCE(SUM(quantity * unit_price), 0.0)
             FROM items
             WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
-        """, (user_id, user_id))
+            """,
+            (user_id, user_id),
+        )
         sku_cnt, total_stock, valuation = cursor.fetchone()
 
-        # Total sales revenue & count
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT COUNT(*), COALESCE(SUM(total_amount), 0.0)
             FROM sales
             WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
-        """, (user_id, user_id))
+            """,
+            (user_id, user_id),
+        )
         sales_cnt, total_revenue = cursor.fetchone()
 
-        # Inwarded GRN total
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT COUNT(*), COALESCE(SUM(received_qty * unit_cost), 0.0)
             FROM goods_receipts
             WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)
-        """, (user_id, user_id))
+            """,
+            (user_id, user_id),
+        )
         grn_cnt, total_inwarded = cursor.fetchone()
 
         return jsonify({
@@ -717,8 +1310,8 @@ def api_get_financials():
                 "total_skus": sku_cnt,
                 "inward_receipts_count": grn_cnt,
                 "total_inwarded_cost": round(total_inwarded, 2),
-                "estimated_margin": round(total_revenue * 0.28, 2)
-            }
+                "estimated_margin": round(total_revenue * 0.28, 2),
+            },
         })
     finally:
         conn.close()
@@ -742,6 +1335,7 @@ def api_wipe_database():
     conn = get_connection()
     try:
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
         cursor.execute("DELETE FROM items WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)", (user_id, user_id))
         cursor.execute("DELETE FROM sales WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)", (user_id, user_id))
         cursor.execute("DELETE FROM goods_receipts WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)", (user_id, user_id))
@@ -752,10 +1346,10 @@ def api_wipe_database():
 
 
 # =============================================================================
-# DEFECT TRACKER REST APIS (STORE ADMINISTRATOR & INVENTORY MANAGER)
+# DEFECT TRACKER REST APIS
 # =============================================================================
 @app.route("/api/bugs", methods=["GET"])
-@require_roles("Store Administrator", "Inventory Manager")
+@require_roles("Store Administrator", "Inventory Manager", "TQM Auditor")
 def api_get_bugs():
     bugs = get_all_bugs()
     result = []
@@ -768,7 +1362,7 @@ def api_get_bugs():
             "severity": sev,
             "description": desc,
             "status": status,
-            "logged_at": logged_at
+            "logged_at": logged_at,
         })
     stats = get_bug_statistics()
     return jsonify({"success": True, "bugs": result, "stats": stats})
@@ -806,36 +1400,47 @@ def api_clear_resolved_bugs():
 # =============================================================================
 @app.route("/api/stats", methods=["GET"])
 def api_get_stats():
+    user = get_current_user()
+    role = user.get("role", "Store Administrator") if user else "Store Administrator"
     user_id = get_request_user_id()
+
     inv_stats = get_inventory_statistics(user_id=user_id)
     bug_stats = get_bug_statistics()
-    
-    # Check if sales revenue is present
-    conn = get_connection()
-    total_sales = 0.0
-    orders_count = 0
-    try:
-        cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*), COALESCE(SUM(total_amount), 0.0) FROM sales WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)", (user_id, user_id))
-        r = cursor.fetchone()
-        if r:
-            orders_count = r[0]
-            total_sales = round(r[1], 2)
-    except Exception:
-        pass
-    finally:
-        conn.close()
+
+    # Role-scoped financial protection
+    if role in ("Store Administrator", "Billing Cashier"):
+        conn = get_connection()
+        total_sales = 0.0
+        orders_count = 0
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*), COALESCE(SUM(total_amount), 0.0) FROM sales WHERE user_id = ? OR (? IS NULL AND user_id IS NULL)",
+                (user_id, user_id),
+            )
+            r = cursor.fetchone()
+            if r:
+                orders_count = r[0]
+                total_sales = round(r[1], 2)
+        except Exception:
+            pass
+        finally:
+            conn.close()
+        sales_payload = {"total_sales": total_sales, "orders_count": orders_count}
+    else:
+        sales_payload = {"total_sales": 0.0, "orders_count": 0}
+
+    # Mask store-wide valuation for external roles
+    if role in ("B2B Customer", "Supplier"):
+        inv_stats["total_valuation"] = 0.0
 
     return jsonify({
         "success": True,
         "inventory": inv_stats,
         "bugs": bug_stats,
-        "sales": {
-            "total_sales": total_sales,
-            "orders_count": orders_count
-        },
+        "sales": sales_payload,
         "interception_rate": "100%",
-        "rpn_reduction": "93.1%"
+        "rpn_reduction": "93.1%",
     })
 
 
@@ -843,7 +1448,7 @@ def api_get_stats():
 # LOGS & EXPORT APIS
 # =============================================================================
 @app.route("/api/logs", methods=["GET"])
-@require_roles("Store Administrator", "Inventory Manager")
+@require_roles("Store Administrator", "Inventory Manager", "TQM Auditor")
 def api_get_logs():
     log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "logs", "system_errors.log")
     if os.path.exists(log_path):
@@ -876,17 +1481,18 @@ def api_export_csv():
     for item in items:
         item_id, sku, name, cat, qty, price, reorder, created = item
         writer.writerow([item_id, sku, name, cat, qty, f"{price:.2f}", f"{(qty*price):.2f}", reorder, created])
-    
+
     output.seek(0)
     return Response(
         output.getvalue(),
         mimetype="text/csv",
-        headers={"Content-Disposition": f"attachment;filename=Inventory_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"}
+        headers={"Content-Disposition": f"attachment;filename=Inventory_Report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"},
     )
 
 
 def run_server(port=5000):
     app.run(host="127.0.0.1", port=port, debug=False)
+
 
 if __name__ == "__main__":
     run_server()

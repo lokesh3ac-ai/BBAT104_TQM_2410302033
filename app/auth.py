@@ -3,6 +3,7 @@ import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
 from app.database import get_connection, VALID_ROLES, DEFAULT_ROLE
 
+
 def validate_password_complexity(password: str) -> tuple[bool, str]:
     """
     Validates strict password complexity:
@@ -20,6 +21,60 @@ def validate_password_complexity(password: str) -> tuple[bool, str]:
     if not re.search(r'[^A-Za-z0-9]', password):
         return False, "Password must include at least one uppercase letter, one number, and one special character."
     return True, ""
+
+
+def _enrich_user_dict(cursor, row):
+    """Builds user profile dict including tenant_id and linked Customer/Vendor context."""
+    u_id, u_name, s_name, s_owner, role, is_active, created_by, created_at = row
+    tenant_id = created_by if created_by is not None else u_id
+    user_dict = {
+        "id": u_id,
+        "username": u_name,
+        "store_name": s_name or "",
+        "store_owner_name": s_owner or "",
+        "role": role or DEFAULT_ROLE,
+        "is_active": is_active,
+        "created_by": created_by,
+        "tenant_id": tenant_id,
+        "store_owner_id": tenant_id,
+        "created_at": created_at,
+    }
+
+    if user_dict["role"] == "B2B Customer":
+        cursor.execute(
+            """
+            SELECT customer_id, name, company_name, credit_limit, outstanding_balance
+            FROM customers
+            WHERE login_user_id = ?
+            LIMIT 1
+            """,
+            (u_id,),
+        )
+        crow = cursor.fetchone()
+        if crow:
+            user_dict["customer_id"] = crow[0]
+            user_dict["customer_name"] = crow[1]
+            user_dict["company_name"] = crow[2] or ""
+            user_dict["credit_limit"] = float(crow[3] or 0.0)
+            user_dict["outstanding_balance"] = float(crow[4] or 0.0)
+    elif user_dict["role"] == "Supplier":
+        cursor.execute(
+            """
+            SELECT vendor_id, vendor_name, contact_person, supplied_categories
+            FROM vendors
+            WHERE login_user_id = ?
+            LIMIT 1
+            """,
+            (u_id,),
+        )
+        vrow = cursor.fetchone()
+        if vrow:
+            user_dict["vendor_id"] = vrow[0]
+            user_dict["vendor_name"] = vrow[1]
+            user_dict["contact_person"] = vrow[2] or ""
+            user_dict["supplied_categories"] = vrow[3] or ""
+
+    return user_dict
 
 
 def register_user(username: str, password: str, store_name: str = "", store_owner_name: str = "", role: str = DEFAULT_ROLE, created_by: int = None):
@@ -49,8 +104,7 @@ def register_user(username: str, password: str, store_name: str = "", store_owne
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        
-        # Check if username already exists (case-insensitive)
+
         cursor.execute("SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,))
         if cursor.fetchone():
             return False, f"Username '{username}' is already registered. Please choose another."
@@ -61,10 +115,11 @@ def register_user(username: str, password: str, store_name: str = "", store_owne
             INSERT INTO users (username, password_hash, store_name, store_owner_name, role, is_active, created_by)
             VALUES (?, ?, ?, ?, ?, 1, ?)
             """,
-            (username, password_hash, store_name, store_owner_name, role, created_by)
+            (username, password_hash, store_name, store_owner_name, role, created_by),
         )
         conn.commit()
         user_id = cursor.lastrowid
+        tenant_id = created_by if created_by is not None else user_id
 
         return True, {
             "id": user_id,
@@ -73,7 +128,9 @@ def register_user(username: str, password: str, store_name: str = "", store_owne
             "store_owner_name": store_owner_name,
             "role": role,
             "is_active": 1,
-            "created_by": created_by
+            "created_by": created_by,
+            "tenant_id": tenant_id,
+            "store_owner_id": tenant_id,
         }
     except Exception as e:
         return False, f"Failed to register user: {e}"
@@ -105,7 +162,7 @@ def authenticate_user(username: str, password: str):
             SELECT id, username, password_hash, store_name, store_owner_name, role, is_active, created_by, created_at
             FROM users WHERE username = ? COLLATE NOCASE
             """,
-            (username,)
+            (username,),
         )
         row = cursor.fetchone()
         if not row:
@@ -118,16 +175,10 @@ def authenticate_user(username: str, password: str):
         if is_active == 0:
             return False, "Account has been deactivated. Please contact your Store Administrator."
 
-        return True, {
-            "id": u_id,
-            "username": u_name,
-            "store_name": s_name or "",
-            "store_owner_name": s_owner or "",
-            "role": role or DEFAULT_ROLE,
-            "is_active": is_active,
-            "created_by": created_by,
-            "created_at": created_at
-        }
+        enriched = _enrich_user_dict(
+            cursor, (u_id, u_name, s_name, s_owner, role, is_active, created_by, created_at)
+        )
+        return True, enriched
     except Exception as e:
         return False, f"Authentication error: {e}"
     finally:
@@ -136,7 +187,7 @@ def authenticate_user(username: str, password: str):
 
 
 def get_user_profile(username: str):
-    """Retrieves full profile and store configuration for a username."""
+    """Retrieves full profile, tenant mapping, and store configuration for a username."""
     conn = None
     try:
         conn = get_connection()
@@ -146,22 +197,12 @@ def get_user_profile(username: str):
             SELECT id, username, store_name, store_owner_name, role, is_active, created_by, created_at
             FROM users WHERE username = ? COLLATE NOCASE
             """,
-            (username.strip(),)
+            (username.strip(),),
         )
         row = cursor.fetchone()
         if not row:
             return None
-
-        return {
-            "id": row[0],
-            "username": row[1],
-            "store_name": row[2] or "",
-            "store_owner_name": row[3] or "",
-            "role": row[4] or DEFAULT_ROLE,
-            "is_active": row[5],
-            "created_by": row[6],
-            "created_at": row[7]
-        }
+        return _enrich_user_dict(cursor, row)
     finally:
         if conn:
             conn.close()
@@ -178,22 +219,12 @@ def get_user_profile_by_id(user_id: int):
             SELECT id, username, store_name, store_owner_name, role, is_active, created_by, created_at
             FROM users WHERE id = ?
             """,
-            (user_id,)
+            (user_id,),
         )
         row = cursor.fetchone()
         if not row:
             return None
-
-        return {
-            "id": row[0],
-            "username": row[1],
-            "store_name": row[2] or "",
-            "store_owner_name": row[3] or "",
-            "role": row[4] or DEFAULT_ROLE,
-            "is_active": row[5],
-            "created_by": row[6],
-            "created_at": row[7]
-        }
+        return _enrich_user_dict(cursor, row)
     finally:
         if conn:
             conn.close()
@@ -211,7 +242,7 @@ def update_store_settings(username: str, store_name: str, store_owner_name: str)
             SET store_name = ?, store_owner_name = ?
             WHERE username = ? COLLATE NOCASE
             """,
-            (store_name.strip(), store_owner_name.strip(), username.strip())
+            (store_name.strip(), store_owner_name.strip(), username.strip()),
         )
         conn.commit()
         if cursor.rowcount == 0:
@@ -241,7 +272,7 @@ def delete_user_account(username: str, password: str):
         cursor = conn.cursor()
         cursor.execute(
             "SELECT id, password_hash FROM users WHERE username = ? COLLATE NOCASE",
-            (username,)
+            (username,),
         )
         row = cursor.fetchone()
         if not row:
@@ -262,47 +293,87 @@ def delete_user_account(username: str, password: str):
 
 
 # =============================================================================
-# STAFF MANAGEMENT FUNCTIONS (STORE ADMINISTRATOR ROLE ONLY)
+# STAFF & PARTNER MANAGEMENT FUNCTIONS (STORE ADMINISTRATOR ROLE ONLY)
 # =============================================================================
 
-def create_staff_user(admin_user_id: int, username: str, password: str, role: str):
+def create_staff_user(admin_user_id: int, username: str, password: str, role: str, entity_name: str = ""):
     """
-    Creates a new staff credential linked to the administrator's store.
-    Role can be 'Inventory Manager' or 'Billing Cashier'.
+    Creates a new staff or partner credential linked to the administrator's store.
+    Also creates linked `customers` or `vendors` profile for external portal roles.
     """
     admin_profile = get_user_profile_by_id(admin_user_id)
     if not admin_profile:
         return False, "Store Administrator not found."
     if admin_profile["role"] != "Store Administrator":
-        return False, "Only a Store Administrator can create staff credentials."
+        return False, "Only a Store Administrator can create staff or partner credentials."
 
-    if role not in ("Inventory Manager", "Billing Cashier", "Store Administrator"):
-        return False, f"Invalid staff role '{role}'."
+    if role not in VALID_ROLES:
+        return False, f"Invalid role '{role}'."
 
-    return register_user(
+    display_owner = entity_name.strip() if entity_name.strip() else admin_profile["store_owner_name"]
+    ok, result = register_user(
         username=username,
         password=password,
         store_name=admin_profile["store_name"],
-        store_owner_name=admin_profile["store_owner_name"],
+        store_owner_name=display_owner,
         role=role,
-        created_by=admin_user_id
+        created_by=admin_user_id,
     )
+    if not ok:
+        return False, result
+
+    # Auto-link customer/vendor record if external role
+    if role in ("B2B Customer", "Supplier"):
+        conn = None
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            if role == "B2B Customer":
+                c_name = entity_name.strip() or username.strip()
+                cursor.execute(
+                    """
+                    INSERT INTO customers (user_id, login_user_id, name, company_name)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (admin_user_id, result["id"], c_name, c_name),
+                )
+                result["customer_id"] = cursor.lastrowid
+                result["customer_name"] = c_name
+            elif role == "Supplier":
+                v_name = entity_name.strip() or username.strip()
+                cursor.execute(
+                    """
+                    INSERT INTO vendors (user_id, login_user_id, vendor_name, contact_person)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (admin_user_id, result["id"], v_name, username.strip()),
+                )
+                result["vendor_id"] = cursor.lastrowid
+                result["vendor_name"] = v_name
+            conn.commit()
+        except Exception:
+            pass
+        finally:
+            if conn:
+                conn.close()
+
+    return True, result
 
 
 def list_staff_users(admin_user_id: int):
-    """Lists all staff accounts created by this administrator."""
+    """Lists all staff and partner accounts created by this administrator."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT id, username, role, is_active, created_at
+            SELECT id, username, role, is_active, created_at, store_owner_name
             FROM users
             WHERE created_by = ?
             ORDER BY id DESC
             """,
-            (admin_user_id,)
+            (admin_user_id,),
         )
         rows = cursor.fetchall()
         staff = []
@@ -312,7 +383,8 @@ def list_staff_users(admin_user_id: int):
                 "username": r[1],
                 "role": r[2],
                 "is_active": bool(r[3]),
-                "created_at": r[4]
+                "created_at": r[4],
+                "entity_name": r[5] or "",
             })
         return staff
     finally:
@@ -337,7 +409,7 @@ def toggle_staff_status(admin_user_id: int, staff_id: int):
         conn.commit()
 
         status_label = "activated" if new_active == 1 else "deactivated"
-        return True, f"Staff account '{row[2]}' has been {status_label}."
+        return True, f"Account '{row[2]}' has been {status_label}."
     except Exception as e:
         return False, f"Failed to update staff status: {e}"
     finally:
@@ -358,7 +430,7 @@ def delete_staff_user(admin_user_id: int, staff_id: int):
 
         cursor.execute("DELETE FROM users WHERE id = ? AND created_by = ?", (staff_id, admin_user_id))
         conn.commit()
-        return True, f"Staff account '{row[1]}' permanently deleted."
+        return True, f"Account '{row[1]}' permanently deleted."
     except Exception as e:
         return False, f"Failed to delete staff account: {e}"
     finally:

@@ -67,8 +67,8 @@
   <!-- ===================================================================== -->
   <!-- 1. AUTHENTICATION VIEW (LOGIN & SIGN UP TABS) -->
   <!-- ===================================================================== -->
-  <div id="login-view" class="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
-    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl p-8 space-y-6">
+  <div id="login-view" class="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl p-7 space-y-5 my-auto">
       
       <!-- Brand Logo & Header -->
       <div class="text-center space-y-2">
@@ -131,20 +131,38 @@
           <span>Sign In to System</span>
         </button>
 
-        <!-- Quick Demo Accounts Helper -->
-        <div class="mt-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 text-[11px] space-y-1">
-          <div class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Demo Credentials:</div>
-          <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
-            <span>Admin: <strong class="font-mono text-emerald-600">mega3ac</strong> / <strong class="font-mono">@Mega123</strong></span>
-            <button type="button" onclick="fillCredentials('mega3ac', '@Mega123')" class="text-[10px] text-emerald-600 hover:underline">Use</button>
+        <!-- Quick Demo Accounts Helper (6 RBAC Roles) -->
+        <div class="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 text-[11px] space-y-2">
+          <div class="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+            <span>Demo Credentials (6 Roles)</span>
+            <span class="text-[9px] text-slate-400 font-normal">Click Use to autofill</span>
           </div>
-          <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
-            <span>Manager: <strong class="font-mono text-blue-600">manager1</strong> / <strong class="font-mono">@Manager123</strong></span>
-            <button type="button" onclick="fillCredentials('manager1', '@Manager123')" class="text-[10px] text-blue-600 hover:underline">Use</button>
-          </div>
-          <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
-            <span>Cashier: <strong class="font-mono text-purple-600">cashier1</strong> / <strong class="font-mono">@Cashier123</strong></span>
-            <button type="button" onclick="fillCredentials('cashier1', '@Cashier123')" class="text-[10px] text-purple-600 hover:underline">Use</button>
+          <div class="grid grid-cols-1 gap-1.5">
+            <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
+              <span>Admin: <strong class="font-mono text-emerald-600">mega3ac</strong> / <strong class="font-mono">@Mega123</strong></span>
+              <button type="button" onclick="fillCredentials('mega3ac', '@Mega123')" class="text-[10px] font-semibold text-emerald-600 hover:underline">Use</button>
+            </div>
+            <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
+              <span>Manager: <strong class="font-mono text-blue-600">manager1</strong> / <strong class="font-mono">@Manager123</strong></span>
+              <button type="button" onclick="fillCredentials('manager1', '@Manager123')" class="text-[10px] font-semibold text-blue-600 hover:underline">Use</button>
+            </div>
+            <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
+              <span>Cashier: <strong class="font-mono text-purple-600">cashier1</strong> / <strong class="font-mono">@Cashier123</strong></span>
+              <button type="button" onclick="fillCredentials('cashier1', '@Cashier123')" class="text-[10px] font-semibold text-purple-600 hover:underline">Use</button>
+            </div>
+            <div class="border-t border-slate-200/70 dark:border-slate-700 my-0.5"></div>
+            <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
+              <span>TQM Auditor: <strong class="font-mono text-amber-600">auditor1</strong> / <strong class="font-mono">@Auditor123</strong></span>
+              <button type="button" onclick="fillCredentials('auditor1', '@Auditor123')" class="text-[10px] font-semibold text-amber-600 hover:underline">Use</button>
+            </div>
+            <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
+              <span>B2B Client: <strong class="font-mono text-cyan-600">client1</strong> / <strong class="font-mono">@Client123</strong></span>
+              <button type="button" onclick="fillCredentials('client1', '@Client123')" class="text-[10px] font-semibold text-cyan-600 hover:underline">Use</button>
+            </div>
+            <div class="flex items-center justify-between text-slate-600 dark:text-slate-300">
+              <span>Supplier: <strong class="font-mono text-teal-600">vendor1</strong> / <strong class="font-mono">@Vendor123</strong></span>
+              <button type="button" onclick="fillCredentials('vendor1', '@Vendor123')" class="text-[10px] font-semibold text-teal-600 hover:underline">Use</button>
+            </div>
           </div>
         </div>
       </form>
@@ -276,6 +294,12 @@
           <span>Export CSV</span>
         </button>
 
+        <!-- Export Audit Report CSV (Visible to Admin & TQM Auditor) -->
+        <button id="header-btn-export-audit" onclick="exportAuditCSV()" class="hidden flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-semibold transition" title="Export Compliance Audit Report CSV">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-amber-600"></i>
+          <span>Export Audit CSV</span>
+        </button>
+
         <button onclick="refreshAll()" class="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition" title="Refresh All Data">
           <i data-lucide="refresh-cw" class="w-4 h-4 text-slate-500 dark:text-slate-400" id="refreshIcon"></i>
         </button>
@@ -326,12 +350,39 @@
             <span id="badge-open-bugs" class="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-400 font-mono font-bold">0</span>
           </button>
 
+          <!-- 3b. SQC & Pareto Analytics (Admin, Manager, TQM Auditor) -->
+          <button onclick="switchView('sqc')" id="nav-sqc" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition group">
+            <div class="flex items-center space-x-2.5">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-amber-600"></i>
+              <span>SQC & Pareto Analytics</span>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 font-bold">80/20</span>
+          </button>
+
           <!-- 4. Live Audit Console -->
           <button onclick="switchView('logs')" id="nav-logs" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition group">
             <div class="flex items-center space-x-2.5">
               <i data-lucide="terminal" class="w-4 h-4 text-amber-500"></i>
               <span>Live Audit Console</span>
             </div>
+          </button>
+
+          <!-- 4b. Client Portal (B2B Customer Only) -->
+          <button onclick="switchView('client-portal')" id="nav-client-portal" class="hidden w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition group">
+            <div class="flex items-center space-x-2.5">
+              <i data-lucide="building-2" class="w-4 h-4 text-cyan-600"></i>
+              <span>Client Portal</span>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-400 font-bold">B2B</span>
+          </button>
+
+          <!-- 4c. Vendor Supply Portal (Supplier Only) -->
+          <button onclick="switchView('vendor-portal')" id="nav-vendor-portal" class="hidden w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition group">
+            <div class="flex items-center space-x-2.5">
+              <i data-lucide="truck" class="w-4 h-4 text-teal-600"></i>
+              <span>Vendor Supply Portal</span>
+            </div>
+            <span id="badge-vendor-alerts" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-400 font-mono font-bold">0</span>
           </button>
 
           <!-- 5. Settings Workspace (Admin only) -->
@@ -562,6 +613,13 @@
                 <!-- Customer Details -->
                 <div class="space-y-2">
                   <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">B2B Account (Optional)</label>
+                    <select id="pos-customer-select" onchange="handlePosCustomerSelect()" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+                      <option value="">Walk-in / Retail Customer</option>
+                    </select>
+                  </div>
+
+                  <div>
                     <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">Customer Name</label>
                     <input type="text" id="pos-customer-name" value="Walk-in Customer" 
                       class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
@@ -573,6 +631,7 @@
                       <option value="Cash">💵 Cash</option>
                       <option value="Card">💳 Credit / Debit Card</option>
                       <option value="UPI">📱 UPI / QR Transfer</option>
+                      <option value="Credit">📒 B2B Credit Ledger (Due)</option>
                     </select>
                   </div>
                 </div>
@@ -670,7 +729,7 @@
                 <option value="1">Severity 1 (Info)</option>
               </select>
 
-              <button onclick="clearResolvedBugs()" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-medium transition">
+              <button id="btn-clear-resolved-bugs" onclick="clearResolvedBugs()" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-medium transition">
                 🧹 Clear Resolved
               </button>
             </div>
@@ -721,6 +780,257 @@
 
           <div class="flex-1 bg-slate-900 rounded-xl border border-slate-800 p-4 font-mono text-xs overflow-y-auto max-h-[500px] text-emerald-400 space-y-1 shadow-inner" id="log-console">
             <!-- Logs injected here -->
+          </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 4B: SQC & PARETO ANALYTICS (TQM AUDITOR, ADMIN, MANAGER) -->
+        <!-- ================================================================= -->
+        <section id="view-sqc" class="hidden flex-1 flex flex-col space-y-4">
+          <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+              <div class="p-2 rounded-lg bg-amber-50 dark:bg-amber-950 text-amber-600">
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 dark:text-white">SQC & Pareto 80/20 Quality Compliance Analytics</h3>
+                <p class="text-xs text-slate-500">Statistical Quality Control • Poka-Yoke Interception & Vital Few Defects</p>
+              </div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button onclick="loadSqcAnalytics()" class="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-xs font-medium border border-slate-200 dark:border-slate-700 transition">
+                🔄 Recalculate SQC
+              </button>
+              <button onclick="exportAuditCSV()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition shadow-xs flex items-center space-x-1.5">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                <span>Export Audit CSV</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- SQC Summary Cards -->
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">TOTAL TRAPPED DEFECTS</div>
+              <div id="sqc-total-bugs" class="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1">0</div>
+              <div class="text-[11px] text-emerald-600 font-semibold mt-0.5">100% Poka-Yoke Interception</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">CRITICAL (SEV 4-5)</div>
+              <div id="sqc-critical-bugs" class="text-2xl font-bold font-mono text-rose-600 mt-1">0</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">High-Risk & Security Traps</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">RESOLUTION RATE</div>
+              <div id="sqc-resolution-rate" class="text-2xl font-bold font-mono text-emerald-600 mt-1">100%</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">RPN Reduction: 93.1%</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">STOCK HEALTH ALERTS</div>
+              <div id="sqc-low-stock" class="text-2xl font-bold font-mono text-amber-600 mt-1">0</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">SKUs at/below reorder point</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Pareto 80/20 Chart Breakdown -->
+            <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                <h4 class="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">Pareto 80/20 Defect Frequency</h4>
+                <span class="text-[10px] px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200">Vital Few Analysis</span>
+              </div>
+              <div id="sqc-pareto-bars" class="space-y-3 pt-1">
+                <p class="text-xs text-slate-400">Loading Pareto analysis...</p>
+              </div>
+            </div>
+
+            <!-- Module & Severity Matrix -->
+            <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                <h4 class="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">Module Defect Distribution</h4>
+                <span class="text-[10px] text-slate-400">System Traceability</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead class="text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th class="py-2 px-3">Origin Module</th>
+                      <th class="py-2 px-3 text-center">Captured Incidents</th>
+                      <th class="py-2 px-3 text-right">Audit Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sqc-module-body" class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 4C: B2B WHOLESALE CLIENT PORTAL (B2B CUSTOMER ROLE) -->
+        <!-- ================================================================= -->
+        <section id="view-client-portal" class="hidden flex-1 flex flex-col space-y-4">
+          <!-- Client Account Banner & Summary KPIs -->
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3.5">
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">CLIENT ACCOUNT</div>
+              <div id="client-company-name" class="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate">-</div>
+              <div id="client-contact-meta" class="text-[11px] text-cyan-600 font-mono mt-0.5">-</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">AVAILABLE CATALOG SKUs</div>
+              <div id="client-kpi-skus" class="text-2xl font-bold font-mono text-emerald-600 mt-1">0</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Live Store Sync</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">TOTAL ORDER SPEND</div>
+              <div id="client-kpi-spend" class="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1">₹ 0.00</div>
+              <div id="client-kpi-orders" class="text-[11px] text-slate-400 mt-0.5">0 Orders Completed</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 shadow-xs">
+              <div class="text-xs font-semibold text-amber-700 dark:text-amber-400">OUTSTANDING BALANCE</div>
+              <div id="client-kpi-balance" class="text-2xl font-bold font-mono text-amber-600 mt-1">₹ 0.00</div>
+              <div id="client-credit-limit" class="text-[11px] text-slate-400 mt-0.5">Credit Limit: ₹ 0.00</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1">
+            <!-- Live Store Catalog (Read-Only Retail Prices & Availability Badges) -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-col space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900 dark:text-white">Live Store Product Catalog</h3>
+                  <p class="text-[11px] text-slate-500">Real-time availability & wholesale selling prices</p>
+                </div>
+                <input type="text" id="client-catalog-search" oninput="filterClientCatalog()" placeholder="Search SKU or item..."
+                  class="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-cyan-500 w-44">
+              </div>
+              <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead class="bg-slate-50 dark:bg-slate-800/80 sticky top-0 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th class="py-2 px-3">SKU</th>
+                      <th class="py-2 px-3">Product</th>
+                      <th class="py-2 px-3 text-right">Unit Price</th>
+                      <th class="py-2 px-3 text-center">Availability</th>
+                    </tr>
+                  </thead>
+                  <tbody id="client-catalog-body" class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- My Invoices & Purchase Ledger -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-col space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900 dark:text-white">My Invoices & Purchase Ledger</h3>
+                  <p class="text-[11px] text-slate-500">Personal order history & itemized receipts</p>
+                </div>
+                <button onclick="loadClientPortal()" class="text-xs text-cyan-600 hover:underline font-semibold">Refresh Ledger</button>
+              </div>
+              <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead class="bg-slate-50 dark:bg-slate-800/80 sticky top-0 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th class="py-2 px-3">Invoice #</th>
+                      <th class="py-2 px-3">Date</th>
+                      <th class="py-2 px-3">Status</th>
+                      <th class="py-2 px-3 text-right">Amount</th>
+                      <th class="py-2 px-3 text-center">Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody id="client-invoices-body" class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 4D: SUPPLIER / VENDOR SUPPLY PORTAL (SUPPLIER ROLE) -->
+        <!-- ================================================================= -->
+        <section id="view-vendor-portal" class="hidden flex-1 flex flex-col space-y-4">
+          <!-- Vendor Summary KPIs -->
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3.5">
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">REGISTERED VENDOR</div>
+              <div id="vendor-portal-name" class="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate">-</div>
+              <div id="vendor-portal-contact" class="text-[11px] text-teal-600 font-mono mt-0.5">-</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">SUPPLIED SKUs</div>
+              <div id="vendor-kpi-skus" class="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1">0</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">Active Store Items</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 shadow-xs">
+              <div class="text-xs font-semibold text-amber-700 dark:text-amber-400">REPLENISHMENT ALERTS</div>
+              <div id="vendor-kpi-alerts" class="text-2xl font-bold font-mono text-amber-600 mt-1">0</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">At/Below Reorder Limit</div>
+            </div>
+            <div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div class="text-xs font-semibold text-slate-500">CONFIRMED GRNs</div>
+              <div id="vendor-kpi-grns" class="text-2xl font-bold font-mono text-teal-600 mt-1">0</div>
+              <div id="vendor-kpi-units" class="text-[11px] text-slate-400 mt-0.5">0 Units Inwarded</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1">
+            <!-- Low-Stock Replenishment Alerts -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-amber-200/80 dark:border-amber-900 p-4 shadow-xs flex flex-col space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900 dark:text-white">⚠️ Low-Stock Replenishment Queue</h3>
+                  <p class="text-[11px] text-slate-500">Items supplied by you needing warehouse restock via GRN</p>
+                </div>
+                <button onclick="loadVendorPortal()" class="text-xs text-teal-600 hover:underline font-semibold">Sync Stock</button>
+              </div>
+              <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead class="bg-slate-50 dark:bg-slate-800/80 sticky top-0 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th class="py-2 px-3">SKU</th>
+                      <th class="py-2 px-3">Item Name</th>
+                      <th class="py-2 px-3 text-center">Store Stock</th>
+                      <th class="py-2 px-3 text-center">Reorder Limit</th>
+                      <th class="py-2 px-3 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="vendor-alerts-body" class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Confirmed GRN & Delivery Ledger -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs flex flex-col space-y-3">
+              <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900 dark:text-white">📦 Confirmed GRN & Delivery Ledger</h3>
+                  <p class="text-[11px] text-slate-500">Goods Receipt Notes inwarded under your vendor account</p>
+                </div>
+                <span id="vendor-grn-total-val" class="text-xs font-mono font-bold text-teal-600">₹ 0.00</span>
+              </div>
+              <div class="overflow-x-auto max-h-[380px] overflow-y-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                  <thead class="bg-slate-50 dark:bg-slate-800/80 sticky top-0 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th class="py-2 px-3">GRN #</th>
+                      <th class="py-2 px-3">SKU</th>
+                      <th class="py-2 px-3 text-center">Qty</th>
+                      <th class="py-2 px-3 text-right">Unit Cost</th>
+                      <th class="py-2 px-3 text-right">Total</th>
+                      <th class="py-2 px-3">Received</th>
+                    </tr>
+                  </thead>
+                  <tbody id="vendor-grns-body" class="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -806,11 +1116,11 @@
                 <span class="text-[11px] text-slate-400">Store Administrator Governance</span>
               </div>
 
-              <!-- Create Staff Form -->
-              <form onsubmit="handleCreateStaff(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-700">
+              <!-- Create Staff & Partner Form -->
+              <form onsubmit="handleCreateStaff(event)" class="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-700">
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Staff Username (≤ 13 chars)</label>
-                  <input type="text" id="staff-username" placeholder="e.g. manager2" required maxlength="13" 
+                  <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Username (≤ 13 chars)</label>
+                  <input type="text" id="staff-username" placeholder="e.g. auditor2" required maxlength="13" 
                     class="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500">
                 </div>
 
@@ -821,16 +1131,25 @@
                 </div>
 
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Assigned Operational Role</label>
+                  <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Operational Role</label>
                   <select id="staff-role" class="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500">
                     <option value="Inventory Manager">Inventory Manager (Supply & Stock)</option>
                     <option value="Billing Cashier">Billing Cashier (POS & Sales)</option>
+                    <option value="TQM Auditor">TQM Auditor (Read-Only QA & Pareto)</option>
+                    <option value="B2B Customer">B2B Customer (Client Portal)</option>
+                    <option value="Supplier">Supplier (Vendor Portal)</option>
                   </select>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Company / Entity Name</label>
+                  <input type="text" id="staff-entity-name" placeholder="Optional (Client / Vendor)"
+                    class="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500">
                 </div>
 
                 <div class="flex items-end">
                   <button type="submit" class="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition shadow-sm">
-                    + Create Staff Credential
+                    + Create Credential
                   </button>
                 </div>
               </form>
@@ -1055,11 +1374,19 @@
           </div>
         </div>
 
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Reorder Alert Level:</label>
-          <input type="number" id="add-reorder" min="0" value="5" 
-            class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Reorder Alert Level:</label>
+            <input type="number" id="add-reorder" min="0" value="5" 
+              class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Primary Supplier (Optional):</label>
+            <input type="text" id="add-supplier" list="vendor-name-suggestions" placeholder="e.g. Apex Electronics Ltd"
+              class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+          </div>
         </div>
+        <datalist id="vendor-name-suggestions"></datalist>
 
         <div class="pt-2 flex items-center justify-end space-x-2">
           <button type="button" onclick="closeModal('addModal')" class="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium">Cancel</button>
@@ -1107,6 +1434,12 @@
           </div>
         </div>
 
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Primary Supplier (Optional):</label>
+          <input type="text" id="edit-supplier" list="vendor-name-suggestions" placeholder="e.g. Apex Electronics Ltd"
+            class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+        </div>
+
         <div class="pt-2 flex items-center justify-end space-x-2">
           <button type="button" onclick="closeModal('editModal')" class="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium">Cancel</button>
           <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm shadow-emerald-600/30">Save Updates</button>
@@ -1143,7 +1476,7 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Supplier / Vendor Name</label>
-          <input type="text" id="grn-supplier" placeholder="e.g. Apex Global Electronics Ltd" required 
+          <input type="text" id="grn-supplier" list="vendor-name-suggestions" placeholder="e.g. Apex Electronics Ltd" required 
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-blue-500">
         </div>
 
@@ -1322,6 +1655,9 @@
     let inventoryData = [];
     let bugsData = [];
     let posCart = [];
+    let clientCatalogData = [];
+    let customersDirectory = [];
+    let vendorsDirectory = [];
     let activeStockStatusFilter = 'ALL';
     let currentUser = null;
     let selectedDetailItem = null;
@@ -1663,7 +1999,7 @@
     }
 
     // =========================================================================
-    // ROLE-BASED ACCESS CONTROL (RBAC) UI ADAPTATION
+    // ROLE-BASED ACCESS CONTROL (RBAC) UI ADAPTATION (6 ROLES)
     // =========================================================================
     function applyRBACPermissions() {
       if (!currentUser) return;
@@ -1671,48 +2007,67 @@
 
       // 1. Header Role Badge
       const headerRoleBadge = document.getElementById('header-role-badge');
+      const roleBadges = {
+        'Store Administrator': `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">👑 Store Administrator</span>`,
+        'Inventory Manager': `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">📦 Inventory Manager</span>`,
+        'Billing Cashier': `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800">💳 Billing Cashier</span>`,
+        'TQM Auditor': `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">🔍 TQM Auditor (Read-Only)</span>`,
+        'B2B Customer': `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-cyan-300 border border-cyan-300 dark:border-cyan-800">🏢 B2B Customer</span>`,
+        'Supplier': `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800">🚚 Supplier Portal</span>`,
+      };
       if (headerRoleBadge) {
-        if (role === 'Store Administrator') {
-          headerRoleBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">👑 Store Administrator</span>`;
-        } else if (role === 'Inventory Manager') {
-          headerRoleBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">📦 Inventory Manager</span>`;
-        } else {
-          headerRoleBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800">💳 Billing Cashier</span>`;
-        }
+        headerRoleBadge.innerHTML = roleBadges[role] || roleBadges['Store Administrator'];
       }
 
       // 2. Sidebar Profile Pill
       const pill = document.getElementById('sidebar-role-pill');
+      const pillClasses = {
+        'Store Administrator': 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300',
+        'Inventory Manager': 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300',
+        'Billing Cashier': 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300',
+        'TQM Auditor': 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300',
+        'B2B Customer': 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-cyan-300',
+        'Supplier': 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300',
+      };
       if (pill) {
         pill.textContent = role;
-        pill.className = role === 'Store Administrator' 
-          ? 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-          : (role === 'Inventory Manager' ? 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300' : 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300');
+        pill.className = pillClasses[role] || pillClasses['Store Administrator'];
       }
 
       document.getElementById('sidebar-user-name').textContent = currentUser.username;
       document.getElementById('sidebar-role-indicator').textContent = role;
 
-      // 3. Dynamic Sidebar Navigation Visibility
+      // 3. Dynamic Sidebar & Controls Visibility
       const navInv = document.getElementById('nav-inventory');
       const navPos = document.getElementById('nav-pos');
       const navBugs = document.getElementById('nav-bugs');
+      const navSqc = document.getElementById('nav-sqc');
       const navLogs = document.getElementById('nav-logs');
+      const navClient = document.getElementById('nav-client-portal');
+      const navVendor = document.getElementById('nav-vendor-portal');
       const navSettings = document.getElementById('nav-settings');
       const invLabel = document.getElementById('nav-inventory-label');
 
       const btnAdd = document.getElementById('header-btn-add-item');
       const btnGrn = document.getElementById('header-btn-grn');
       const btnExport = document.getElementById('header-btn-export');
+      const btnExportAudit = document.getElementById('header-btn-export-audit');
+      const btnClearBugs = document.getElementById('btn-clear-resolved-bugs');
+      const btnClearLogs = document.getElementById('btn-clear-logs');
       const staffPanel = document.getElementById('staff-management-panel');
       const dangerZone = document.getElementById('settings-danger-zone');
+      const kpiRibbon = document.getElementById('kpi-ribbon');
       const kpiBugsCard = document.getElementById('kpi-card-bugs');
 
+      // Reset all optional navs & controls to hidden before enabling per-role
+      [navInv, navPos, navBugs, navSqc, navLogs, navClient, navVendor, navSettings].forEach(el => el && el.classList.add('hidden'));
+      [btnAdd, btnGrn, btnExport, btnExportAudit, btnClearBugs, btnClearLogs, staffPanel, dangerZone].forEach(el => el && el.classList.add('hidden'));
+
       if (role === 'Store Administrator') {
-        // Unrestricted Full Access
         navInv.classList.remove('hidden');
         navPos.classList.remove('hidden');
         navBugs.classList.remove('hidden');
+        navSqc.classList.remove('hidden');
         navLogs.classList.remove('hidden');
         navSettings.classList.remove('hidden');
         invLabel.textContent = "Inventory Master";
@@ -1720,48 +2075,57 @@
         btnAdd.classList.remove('hidden');
         btnGrn.classList.remove('hidden');
         btnExport.classList.remove('hidden');
+        btnExportAudit.classList.remove('hidden');
+        btnClearBugs.classList.remove('hidden');
+        btnClearLogs.classList.remove('hidden');
         staffPanel.classList.remove('hidden');
         dangerZone.classList.remove('hidden');
+        kpiRibbon.classList.remove('hidden');
         kpiBugsCard.classList.remove('hidden');
+        switchView('inventory');
 
       } else if (role === 'Inventory Manager') {
-        // Inventory & Supply Control
         navInv.classList.remove('hidden');
-        navPos.classList.add('hidden');
         navBugs.classList.remove('hidden');
+        navSqc.classList.remove('hidden');
         navLogs.classList.remove('hidden');
-        navSettings.classList.add('hidden'); // Poka-Yoke: Hide settings & staff
         invLabel.textContent = "Inventory Master";
 
         btnAdd.classList.remove('hidden');
         btnGrn.classList.remove('hidden');
         btnExport.classList.remove('hidden');
-        staffPanel.classList.add('hidden');
-        dangerZone.classList.add('hidden');
+        btnClearBugs.classList.remove('hidden');
+        kpiRibbon.classList.remove('hidden');
         kpiBugsCard.classList.remove('hidden');
+        switchView('inventory');
 
       } else if (role === 'Billing Cashier') {
-        // Front-Counter Sales (Fraud-Prevention Poka-Yoke)
         navInv.classList.remove('hidden');
         navPos.classList.remove('hidden');
-        navBugs.classList.add('hidden');
-        navLogs.classList.add('hidden');
-        navSettings.classList.add('hidden');
         invLabel.textContent = "Catalog (Read-Only)";
 
-        btnAdd.classList.add('hidden');
-        btnGrn.classList.add('hidden');
-        btnExport.classList.add('hidden');
-        staffPanel.classList.add('hidden');
-        dangerZone.classList.add('hidden');
+        kpiRibbon.classList.remove('hidden');
         kpiBugsCard.classList.add('hidden');
-      }
-
-      // Default landing view based on role
-      if (role === 'Billing Cashier') {
         switchView('pos');
-      } else {
-        switchView('inventory');
+
+      } else if (role === 'TQM Auditor') {
+        navSqc.classList.remove('hidden');
+        navBugs.classList.remove('hidden');
+        navLogs.classList.remove('hidden');
+
+        btnExportAudit.classList.remove('hidden');
+        kpiRibbon.classList.add('hidden');
+        switchView('sqc');
+
+      } else if (role === 'B2B Customer') {
+        navClient.classList.remove('hidden');
+        kpiRibbon.classList.add('hidden');
+        switchView('client-portal');
+
+      } else if (role === 'Supplier') {
+        navVendor.classList.remove('hidden');
+        kpiRibbon.classList.add('hidden');
+        switchView('vendor-portal');
       }
     }
 
@@ -1932,6 +2296,7 @@
       const username = document.getElementById('staff-username').value.trim();
       const password = document.getElementById('staff-password').value;
       const role = document.getElementById('staff-role').value;
+      const entity_name = (document.getElementById('staff-entity-name')?.value || '').trim();
 
       if (username.length > 13) {
         showToast("Username must not exceed 13 characters.", "error");
@@ -1948,14 +2313,19 @@
         const res = await fetch('/api/staff/create', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({username, password, role})
+          body: JSON.stringify({username, password, role, entity_name})
         });
         const data = await res.json();
         if (data.success) {
           showToast(data.message, 'success');
           document.getElementById('staff-username').value = '';
           document.getElementById('staff-password').value = '';
+          if (document.getElementById('staff-entity-name')) {
+            document.getElementById('staff-entity-name').value = '';
+          }
           loadStaffList();
+          loadCustomersDirectory();
+          loadVendorsDirectory();
         } else {
           showToast(data.message, 'error');
         }
@@ -2122,14 +2492,24 @@
       const icon = document.getElementById('refreshIcon');
       if (icon) icon.classList.add('animate-spin');
 
-      await Promise.all([
-        loadInventory(),
-        loadStats(),
-        loadBugs(),
-        loadLogs(),
-        loadPosHistory(),
-        loadStaffList()
-      ]);
+      const role = currentUser ? currentUser.role : 'Store Administrator';
+      const tasks = [];
+
+      if (role === 'Store Administrator') {
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory());
+      } else if (role === 'Inventory Manager') {
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadSqcAnalytics(), loadVendorsDirectory());
+      } else if (role === 'Billing Cashier') {
+        tasks.push(loadInventory(), loadStats(), loadPosHistory(), loadCustomersDirectory());
+      } else if (role === 'TQM Auditor') {
+        tasks.push(loadStats(), loadBugs(), loadLogs(), loadSqcAnalytics());
+      } else if (role === 'B2B Customer') {
+        tasks.push(loadClientPortal());
+      } else if (role === 'Supplier') {
+        tasks.push(loadVendorPortal());
+      }
+
+      await Promise.all(tasks);
 
       if (icon) icon.classList.remove('animate-spin');
     }
@@ -2461,17 +2841,76 @@
       document.getElementById('pos-grand-total').textContent = `₹ ${grandTotal.toFixed(2)}`;
     }
 
+    async function loadCustomersDirectory() {
+      if (!currentUser || !['Store Administrator', 'Billing Cashier'].includes(currentUser.role)) return;
+      try {
+        const res = await fetch('/api/customers');
+        const data = await res.json();
+        if (data.success) {
+          customersDirectory = data.customers || [];
+          const sel = document.getElementById('pos-customer-select');
+          if (sel) {
+            const prev = sel.value;
+            sel.innerHTML = '<option value="">Walk-in / Retail Customer</option>';
+            customersDirectory.forEach(c => {
+              const opt = document.createElement('option');
+              opt.value = c.customer_id;
+              opt.textContent = `${c.name}${c.company_name ? ' (' + c.company_name + ')' : ''}`;
+              sel.appendChild(opt);
+            });
+            if (prev) sel.value = prev;
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function loadVendorsDirectory() {
+      if (!currentUser || !['Store Administrator', 'Inventory Manager'].includes(currentUser.role)) return;
+      try {
+        const res = await fetch('/api/vendors');
+        const data = await res.json();
+        if (data.success) {
+          vendorsDirectory = data.vendors || [];
+          const dl = document.getElementById('vendor-name-suggestions');
+          if (dl) {
+            dl.innerHTML = '';
+            vendorsDirectory.forEach(v => {
+              const opt = document.createElement('option');
+              opt.value = v.vendor_name;
+              dl.appendChild(opt);
+            });
+          }
+        }
+      } catch (e) {}
+    }
+
+    function handlePosCustomerSelect() {
+      const sel = document.getElementById('pos-customer-select');
+      const nameInput = document.getElementById('pos-customer-name');
+      if (!sel || !nameInput) return;
+      const cid = sel.value;
+      if (!cid) {
+        nameInput.value = 'Walk-in Customer';
+      } else {
+        const match = customersDirectory.find(c => String(c.customer_id) === String(cid));
+        if (match) nameInput.value = match.name;
+      }
+    }
+
     async function processPosCheckout() {
       if (posCart.length === 0) {
         showToast('Cart is empty. Add products before checkout.', 'error');
         return;
       }
 
+      const customerSelect = document.getElementById('pos-customer-select');
+      const customer_id = customerSelect && customerSelect.value ? Number(customerSelect.value) : null;
       const customer_name = document.getElementById('pos-customer-name').value.trim() || 'Walk-in Customer';
       const payment_method = document.getElementById('pos-payment-method').value;
       const discount = Math.max(0, Number(document.getElementById('pos-discount').value) || 0);
 
       const payload = {
+        customer_id,
         customer_name,
         payment_method,
         discount,
@@ -2635,10 +3074,10 @@
         healthEl.innerHTML = `<span class="px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Optimal: In Stock</span>`;
       }
 
-      // Hide stock steppers and edit/delete actions if role is Cashier
-      const isCashier = currentUser && currentUser.role === 'Billing Cashier';
-      document.getElementById('detail-drawer-steppers').classList.toggle('hidden', isCashier);
-      document.getElementById('detail-drawer-actions').classList.toggle('hidden', isCashier);
+      // Hide stock steppers and edit/delete actions unless role is Admin or Manager
+      const canModify = currentUser && ['Store Administrator', 'Inventory Manager'].includes(currentUser.role);
+      document.getElementById('detail-drawer-steppers').classList.toggle('hidden', !canModify);
+      document.getElementById('detail-drawer-actions').classList.toggle('hidden', !canModify);
 
       openModal('itemDetailModal');
     }
@@ -2773,6 +3212,7 @@
         quantity: document.getElementById('add-qty').value,
         unit_price: document.getElementById('add-price').value,
         reorder_level: document.getElementById('add-reorder').value,
+        supplier_name: (document.getElementById('add-supplier')?.value || '').trim(),
         user_id: currentUser ? currentUser.id : null
       };
 
@@ -2791,6 +3231,7 @@
           document.getElementById('add-cat').value = '';
           document.getElementById('add-qty').value = '';
           document.getElementById('add-price').value = '';
+          if (document.getElementById('add-supplier')) document.getElementById('add-supplier').value = '';
           await refreshAll();
         } else {
           showToast(`Poka-Yoke Rejection: ${data.message}`, 'error');
@@ -2810,6 +3251,9 @@
       document.getElementById('edit-cat').value = item.category;
       document.getElementById('edit-price').value = item.unit_price;
       document.getElementById('edit-reorder').value = item.reorder_level;
+      if (document.getElementById('edit-supplier')) {
+        document.getElementById('edit-supplier').value = item.supplier_name || '';
+      }
       openModal('editModal');
     }
 
@@ -2821,6 +3265,7 @@
         category: document.getElementById('edit-cat').value,
         unit_price: document.getElementById('edit-price').value,
         reorder_level: document.getElementById('edit-reorder').value,
+        supplier_name: (document.getElementById('edit-supplier')?.value || '').trim(),
         user_id: currentUser ? currentUser.id : null
       };
 
@@ -2847,7 +3292,7 @@
     // DEFECT TRACKER WORKSPACE
     // =========================================================================
     async function loadBugs() {
-      if (currentUser && currentUser.role === 'Billing Cashier') return;
+      if (!currentUser || !['Store Administrator', 'Inventory Manager', 'TQM Auditor'].includes(currentUser.role)) return;
       try {
         const res = await fetch('/api/bugs');
         const data = await res.json();
@@ -2898,6 +3343,15 @@
             ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800">In-Progress 🛠️</span>`
             : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800">Open ⏳</span>`);
 
+        const isAuditor = currentUser && currentUser.role === 'TQM Auditor';
+        const actionsMarkup = isAuditor
+          ? `<span class="text-[10px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold border border-amber-200 dark:border-amber-800">Read-Only Audit</span>`
+          : `<div class="flex items-center justify-center space-x-1">
+              ${b.status !== 'In-Progress' ? `<button onclick="updateBugStatus(${b.id}, 'In-Progress')" class="px-2 py-1 rounded bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-[10px] font-medium border border-blue-200" title="Mark In-Progress">In-Prog</button>` : ''}
+              ${b.status !== 'Resolved' ? `<button onclick="updateBugStatus(${b.id}, 'Resolved')" class="px-2 py-1 rounded bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium border border-emerald-200" title="Mark Resolved">Resolve</button>` : ''}
+              ${b.status === 'Resolved' ? `<button onclick="updateBugStatus(${b.id}, 'Open')" class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-[10px] font-medium border border-slate-200" title="Reopen">Reopen</button>` : ''}
+            </div>`;
+
         tr.innerHTML = `
           <td class="py-3 px-4 text-center font-mono text-slate-500">#${b.id}</td>
           <td class="py-3 px-4 font-mono text-[11px] text-slate-500">${b.logged_at}</td>
@@ -2906,13 +3360,7 @@
           <td class="py-3 px-4 text-center">${sevBadge}</td>
           <td class="py-3 px-4 text-center">${statusBadge}</td>
           <td class="py-3 px-4 text-slate-600 dark:text-slate-300 max-w-xs truncate" title="${b.description}">${b.description}</td>
-          <td class="py-3 px-4 text-center">
-            <div class="flex items-center justify-center space-x-1">
-              ${b.status !== 'In-Progress' ? `<button onclick="updateBugStatus(${b.id}, 'In-Progress')" class="px-2 py-1 rounded bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-[10px] font-medium border border-blue-200" title="Mark In-Progress">In-Prog</button>` : ''}
-              ${b.status !== 'Resolved' ? `<button onclick="updateBugStatus(${b.id}, 'Resolved')" class="px-2 py-1 rounded bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium border border-emerald-200" title="Mark Resolved">Resolve</button>` : ''}
-              ${b.status === 'Resolved' ? `<button onclick="updateBugStatus(${b.id}, 'Open')" class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-[10px] font-medium border border-slate-200" title="Reopen">Reopen</button>` : ''}
-            </div>
-          </td>
+          <td class="py-3 px-4 text-center">${actionsMarkup}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -2954,7 +3402,7 @@
     // SYSTEM AUDIT CONSOLE
     // =========================================================================
     async function loadLogs() {
-      if (currentUser && currentUser.role === 'Billing Cashier') return;
+      if (!currentUser || !['Store Administrator', 'Inventory Manager', 'TQM Auditor'].includes(currentUser.role)) return;
       try {
         const res = await fetch('/api/logs');
         const data = await res.json();
@@ -2993,11 +3441,266 @@
       window.location.href = `/api/export/csv${query}`;
     }
 
+    function exportAuditCSV() {
+      window.location.href = '/api/audit/export/csv';
+    }
+
     // =========================================================================
-    // NAVIGATION SWITCHER
+    // ROLE 4: SQC & PARETO ANALYTICS (TQM AUDITOR)
+    // =========================================================================
+    async function loadSqcAnalytics() {
+      if (!currentUser || !['Store Administrator', 'Inventory Manager', 'TQM Auditor'].includes(currentUser.role)) return;
+      try {
+        const res = await fetch('/api/analytics/sqc');
+        const data = await res.json();
+        if (!data.success) return;
+
+        document.getElementById('sqc-total-bugs').textContent = data.summary.total_bugs;
+        document.getElementById('sqc-critical-bugs').textContent = data.summary.critical_bugs;
+        document.getElementById('sqc-resolution-rate').textContent = data.summary.resolution_rate;
+        document.getElementById('sqc-low-stock').textContent = data.inventory_health.low_stock_count;
+
+        const paretoEl = document.getElementById('sqc-pareto-bars');
+        paretoEl.innerHTML = '';
+        if (!data.pareto || data.pareto.length === 0) {
+          paretoEl.innerHTML = `<p class="text-xs text-slate-400">No defects recorded yet. Zero-defect state active.</p>`;
+        } else {
+          data.pareto.forEach(p => {
+            const bar = document.createElement('div');
+            bar.className = 'space-y-1';
+            bar.innerHTML = `
+              <div class="flex items-center justify-between text-xs">
+                <div class="flex items-center space-x-2">
+                  <span class="font-bold text-slate-800 dark:text-white">${p.defect_type}</span>
+                  ${p.vital_few ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 font-bold border border-rose-200 dark:border-rose-800">Vital Few</span>' : ''}
+                </div>
+                <span class="font-mono text-slate-500">${p.count} (${p.percentage}% • Cum ${p.cumulative_percentage}%)</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full ${p.vital_few ? 'bg-amber-500' : 'bg-emerald-500'} rounded-full transition-all duration-300" style="width: ${Math.min(100, p.percentage)}%"></div>
+              </div>
+            `;
+            paretoEl.appendChild(bar);
+          });
+        }
+
+        const modBody = document.getElementById('sqc-module-body');
+        modBody.innerHTML = '';
+        if (!data.by_module || data.by_module.length === 0) {
+          modBody.innerHTML = `<tr><td colspan="3" class="py-4 text-center text-slate-400">No module incidents logged.</td></tr>`;
+        } else {
+          data.by_module.forEach(m => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td class="py-2 px-3 font-mono font-bold text-emerald-700 dark:text-emerald-400">${m.module}</td>
+              <td class="py-2 px-3 text-center font-mono font-bold">${m.count}</td>
+              <td class="py-2 px-3 text-right"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">100% Trapped</span></td>
+            `;
+            modBody.appendChild(tr);
+          });
+        }
+      } catch (e) {
+        console.error('Failed to load SQC analytics:', e);
+      }
+    }
+
+    // =========================================================================
+    // ROLE 5: B2B WHOLESALE CLIENT PORTAL
+    // =========================================================================
+    async function loadClientPortal() {
+      if (!currentUser || currentUser.role !== 'B2B Customer') return;
+      try {
+        const [catRes, invRes] = await Promise.all([
+          fetch('/api/customer/catalog'),
+          fetch('/api/customer/invoices')
+        ]);
+        const catData = await catRes.json();
+        const invData = await invRes.json();
+
+        if (catData.success) {
+          clientCatalogData = catData.catalog || [];
+          document.getElementById('client-kpi-skus').textContent = clientCatalogData.length;
+          filterClientCatalog();
+        }
+
+        if (invData.success && invData.customer) {
+          const c = invData.customer;
+          document.getElementById('client-company-name').textContent = c.company_name || c.name;
+          document.getElementById('client-contact-meta').textContent = `${c.name} • ${c.email || c.phone || 'Verified B2B Account'}`;
+          document.getElementById('client-kpi-spend').textContent = `₹ ${c.total_spend.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+          document.getElementById('client-kpi-orders').textContent = `${c.order_count} Order${c.order_count === 1 ? '' : 's'} Recorded`;
+          document.getElementById('client-kpi-balance').textContent = `₹ ${c.outstanding_balance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+          document.getElementById('client-credit-limit').textContent = `Credit Limit: ₹ ${c.credit_limit.toLocaleString()}`;
+
+          const tbody = document.getElementById('client-invoices-body');
+          tbody.innerHTML = '';
+          const invoices = invData.invoices || [];
+          if (invoices.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No invoices placed under your account yet.</td></tr>`;
+          } else {
+            invoices.forEach(inv => {
+              const statusClass = inv.payment_status === 'Paid'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200';
+              const tr = document.createElement('tr');
+              tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+              tr.innerHTML = `
+                <td class="py-2.5 px-3 font-mono font-bold text-cyan-700 dark:text-cyan-400">${inv.invoice_number}</td>
+                <td class="py-2.5 px-3 font-mono text-[10px] text-slate-400">${inv.created_at}</td>
+                <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold border ${statusClass}">${inv.payment_status} (${inv.payment_method})</span></td>
+                <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹ ${inv.total_amount.toFixed(2)}</td>
+                <td class="py-2.5 px-3 text-center">
+                  <button onclick="viewCustomerReceipt('${inv.invoice_number}')" class="text-[11px] font-semibold text-cyan-600 hover:underline">View Receipt</button>
+                </td>
+              `;
+              tbody.appendChild(tr);
+            });
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load Client Portal:', e);
+      }
+    }
+
+    function filterClientCatalog() {
+      const search = (document.getElementById('client-catalog-search')?.value || '').toLowerCase();
+      const tbody = document.getElementById('client-catalog-body');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      const filtered = clientCatalogData.filter(item =>
+        item.sku.toLowerCase().includes(search) ||
+        item.name.toLowerCase().includes(search) ||
+        item.category.toLowerCase().includes(search)
+      );
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400">No products match your search.</td></tr>`;
+        return;
+      }
+
+      filtered.forEach(item => {
+        const badge = item.badge === 'danger'
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Out of Stock</span>`
+          : (item.badge === 'warning'
+            ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Low Stock (${item.quantity})</span>`
+            : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">In Stock (${item.quantity})</span>`);
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 font-mono font-bold text-emerald-700 dark:text-emerald-400">${item.sku}</td>
+          <td class="py-2.5 px-3">
+            <div class="font-semibold text-slate-800 dark:text-white">${item.name}</div>
+            <div class="text-[10px] text-slate-400">${item.category}</div>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹ ${item.unit_price.toFixed(2)}</td>
+          <td class="py-2.5 px-3 text-center">${badge}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function viewCustomerReceipt(invoiceNumber) {
+      try {
+        const res = await fetch(`/api/customer/receipt/${invoiceNumber}`);
+        const data = await res.json();
+        if (data.success) {
+          displayReceipt(data.receipt);
+        } else {
+          showToast(data.message, 'error');
+        }
+      } catch (e) {
+        showToast('Failed to load invoice receipt', 'error');
+      }
+    }
+
+    // =========================================================================
+    // ROLE 6: SUPPLIER / VENDOR SUPPLY PORTAL
+    // =========================================================================
+    async function loadVendorPortal() {
+      if (!currentUser || currentUser.role !== 'Supplier') return;
+      try {
+        const [repRes, grnRes] = await Promise.all([
+          fetch('/api/vendor/replenishment'),
+          fetch('/api/vendor/grns')
+        ]);
+        const repData = await repRes.json();
+        const grnData = await grnRes.json();
+
+        if (repData.success && repData.vendor) {
+          const v = repData.vendor;
+          document.getElementById('vendor-portal-name').textContent = v.vendor_name;
+          document.getElementById('vendor-portal-contact').textContent = `${v.contact_person || 'Dispatch'} • ${v.supplied_categories || 'Verified Supplier'}`;
+          document.getElementById('vendor-kpi-skus').textContent = repData.counts.total_supplied;
+          document.getElementById('vendor-kpi-alerts').textContent = repData.counts.alerts_count;
+          const badgeAlerts = document.getElementById('badge-vendor-alerts');
+          if (badgeAlerts) badgeAlerts.textContent = repData.counts.alerts_count;
+
+          const alertBody = document.getElementById('vendor-alerts-body');
+          alertBody.innerHTML = '';
+          const rows = repData.supplied_items || [];
+          if (rows.length === 0) {
+            alertBody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No items linked to your vendor account yet.</td></tr>`;
+          } else {
+            rows.forEach(item => {
+              const badge = item.quantity === 0
+                ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Out of Stock</span>`
+                : (item.needs_replenishment
+                  ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Replenish Now</span>`
+                  : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`);
+              const tr = document.createElement('tr');
+              tr.className = item.needs_replenishment ? 'bg-amber-50/40 dark:bg-amber-950/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60';
+              tr.innerHTML = `
+                <td class="py-2.5 px-3 font-mono font-bold text-teal-700 dark:text-teal-400">${item.sku}</td>
+                <td class="py-2.5 px-3">
+                  <div class="font-semibold text-slate-800 dark:text-white">${item.name}</div>
+                  <div class="text-[10px] text-slate-400">${item.category}</div>
+                </td>
+                <td class="py-2.5 px-3 text-center font-mono font-bold ${item.needs_replenishment ? 'text-amber-600' : 'text-slate-700 dark:text-slate-300'}">${item.quantity}</td>
+                <td class="py-2.5 px-3 text-center font-mono text-slate-500">${item.reorder_level}</td>
+                <td class="py-2.5 px-3 text-center">${badge}</td>
+              `;
+              alertBody.appendChild(tr);
+            });
+          }
+        }
+
+        if (grnData.success) {
+          document.getElementById('vendor-kpi-grns').textContent = grnData.summary.total_grns;
+          document.getElementById('vendor-kpi-units').textContent = `${grnData.summary.total_units_supplied} Units Inwarded`;
+          document.getElementById('vendor-grn-total-val').textContent = `Total: ₹ ${grnData.summary.total_inwarded_value.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+          const grnBody = document.getElementById('vendor-grns-body');
+          grnBody.innerHTML = '';
+          const grns = grnData.grns || [];
+          if (grns.length === 0) {
+            grnBody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400">No GRNs confirmed under your vendor account.</td></tr>`;
+          } else {
+            grns.forEach(g => {
+              const tr = document.createElement('tr');
+              tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition';
+              tr.innerHTML = `
+                <td class="py-2.5 px-3 font-mono font-bold text-teal-700 dark:text-teal-400">${g.grn_number}</td>
+                <td class="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300">${g.sku}</td>
+                <td class="py-2.5 px-3 text-center font-mono font-bold">+${g.received_qty}</td>
+                <td class="py-2.5 px-3 text-right font-mono text-slate-500">₹ ${g.unit_cost.toFixed(2)}</td>
+                <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">₹ ${g.total_cost.toFixed(2)}</td>
+                <td class="py-2.5 px-3 font-mono text-[10px] text-slate-400">${g.received_at}</td>
+              `;
+              grnBody.appendChild(tr);
+            });
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load Vendor Portal:', e);
+      }
+    }
+
+    // =========================================================================
+    // NAVIGATION SWITCHER (WITH REAL-TIME DB RE-QUERY)
     // =========================================================================
     function switchView(viewName) {
-      ['inventory', 'pos', 'bugs', 'logs', 'settings'].forEach(v => {
+      ['inventory', 'pos', 'bugs', 'sqc', 'logs', 'client-portal', 'vendor-portal', 'settings'].forEach(v => {
         const viewEl = document.getElementById(`view-${v}`);
         if (viewEl) viewEl.classList.add('hidden');
         const btn = document.getElementById(`nav-${v}`);
@@ -3009,11 +3712,27 @@
       const activeBtn = document.getElementById(`nav-${viewName}`);
       if (activeBtn) activeBtn.className = 'w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 transition group';
 
-      if (viewName === 'logs') {
-        loadLogs();
+      // Re-query current DB state on workspace switch
+      if (viewName === 'inventory') {
+        loadInventory();
+        loadStats();
       } else if (viewName === 'pos') {
-        filterPosCatalog();
+        loadInventory().then(() => filterPosCatalog());
         loadPosHistory();
+        loadCustomersDirectory();
+        loadStats();
+      } else if (viewName === 'bugs') {
+        loadBugs();
+        loadStats();
+      } else if (viewName === 'sqc') {
+        loadSqcAnalytics();
+        loadStats();
+      } else if (viewName === 'logs') {
+        loadLogs();
+      } else if (viewName === 'client-portal') {
+        loadClientPortal();
+      } else if (viewName === 'vendor-portal') {
+        loadVendorPortal();
       } else if (viewName === 'settings') {
         loadStaffList();
       }

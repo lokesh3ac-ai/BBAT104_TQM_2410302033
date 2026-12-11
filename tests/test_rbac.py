@@ -1,16 +1,29 @@
 import unittest
 import json
 import uuid
+import os
+import sqlite3
 from app.desktop_web.server import app
+import app.database as db_mod
 from app.database import (
     init_db,
+    get_connection,
     DEFAULT_DEMO_ADMIN,
     DEFAULT_DEMO_ADMIN_PW,
     DEFAULT_DEMO_MANAGER,
     DEFAULT_DEMO_MANAGER_PW,
     DEFAULT_DEMO_CASHIER,
-    DEFAULT_DEMO_CASHIER_PW
+    DEFAULT_DEMO_CASHIER_PW,
+    DEFAULT_DEMO_AUDITOR,
+    DEFAULT_DEMO_AUDITOR_PW,
+    DEFAULT_DEMO_CLIENT,
+    DEFAULT_DEMO_CLIENT_PW,
+    DEFAULT_DEMO_VENDOR,
+    DEFAULT_DEMO_VENDOR_PW,
+    PRIMARY_VENDOR_NAME,
+    SECONDARY_VENDOR_NAME,
 )
+
 
 class TestRoleBasedAccessControl(unittest.TestCase):
     def setUp(self):
@@ -19,43 +32,99 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         self.app.testing = True
 
     def test_demo_user_roles_authentication(self):
-        """Verify that demo accounts for all three roles authenticate and carry correct roles."""
-        # 1. Admin
-        res_admin = self.app.post("/api/auth/login", json={
-            "username": DEFAULT_DEMO_ADMIN,
-            "password": DEFAULT_DEMO_ADMIN_PW
-        })
-        self.assertEqual(res_admin.status_code, 200)
-        data_admin = res_admin.get_json()
-        self.assertEqual(data_admin["user"]["role"], "Store Administrator")
+        """Verify all 6 pre-configured demo accounts authenticate, carry exact roles, and share parent store tenant_id."""
+        expected = [
+            (DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW, "Store Administrator"),
+            (DEFAULT_DEMO_MANAGER, DEFAULT_DEMO_MANAGER_PW, "Inventory Manager"),
+            (DEFAULT_DEMO_CASHIER, DEFAULT_DEMO_CASHIER_PW, "Billing Cashier"),
+            (DEFAULT_DEMO_AUDITOR, DEFAULT_DEMO_AUDITOR_PW, "TQM Auditor"),
+            (DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW, "B2B Customer"),
+            (DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW, "Supplier"),
+        ]
+        tenant_ids = set()
+        for username, password, expected_role in expected:
+            client = app.test_client()
+            res = client.post("/api/auth/login", json={"username": username, "password": password})
+            self.assertEqual(res.status_code, 200, f"Login failed for {username}")
+            data = res.get_json()
+            self.assertEqual(data["user"]["role"], expected_role)
+            tenant_ids.add(data["user"]["tenant_id"])
 
-        # 2. Manager
-        res_mgr = self.app.post("/api/auth/login", json={
-            "username": DEFAULT_DEMO_MANAGER,
-            "password": DEFAULT_DEMO_MANAGER_PW
-        })
-        self.assertEqual(res_mgr.status_code, 200)
-        data_mgr = res_mgr.get_json()
-        self.assertEqual(data_mgr["user"]["role"], "Inventory Manager")
+        # All 6 roles must map to the exact same primary store tenant_id for synchronized inventory
+        self.assertEqual(len(tenant_ids), 1)
 
-        # 3. Cashier
-        res_csh = self.app.post("/api/auth/login", json={
-            "username": DEFAULT_DEMO_CASHIER,
-            "password": DEFAULT_DEMO_CASHIER_PW
-        })
-        self.assertEqual(res_csh.status_code, 200)
-        data_csh = res_csh.get_json()
-        self.assertEqual(data_csh["user"]["role"], "Billing Cashier")
+    def test_safe_schema_migration_preserves_legacy_records(self):
+        """Verify migrating an old 3-role users table to 6-role CHECK constraint preserves existing users and child items."""
+        temp_db = os.path.join(os.path.dirname(__file__), "test_migration_rbac.db")
+        if os.path.exists(temp_db):
+            os.remove(temp_db)
+
+        orig_db = db_mod.DB_PATH
+        try:
+            db_mod.DB_PATH = temp_db
+            conn = sqlite3.connect(temp_db)
+            conn.execute("""
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    store_name TEXT DEFAULT '',
+                    store_owner_name TEXT DEFAULT '',
+                    role TEXT CHECK(role IN ('Store Administrator', 'Inventory Manager', 'Billing Cashier')) NOT NULL DEFAULT 'Store Administrator',
+                    is_active INTEGER DEFAULT 1,
+                    created_by INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.execute("""
+                CREATE TABLE items (
+                    item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                    sku TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    unit_price REAL NOT NULL,
+                    reorder_level INTEGER NOT NULL DEFAULT 5,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.execute(
+                "INSERT INTO users (id, username, password_hash, store_name, role) VALUES (10, 'legacyuser', 'hash', 'Legacy Store', 'Store Administrator')"
+            )
+            conn.execute(
+                "INSERT INTO items (user_id, sku, name, category, quantity, unit_price) VALUES (10, 'SKU-LEG1', 'Legacy Item', 'Hardware', 12, 99.0)"
+            )
+            conn.commit()
+            conn.close()
+
+            # Execute migration
+            init_db()
+
+            conn2 = sqlite3.connect(temp_db)
+            u = conn2.execute("SELECT username, role FROM users WHERE id = 10").fetchone()
+            it = conn2.execute("SELECT sku, quantity FROM items WHERE user_id = 10").fetchone()
+            new_roles = conn2.execute("SELECT username, role FROM users WHERE username IN ('auditor1', 'client1', 'vendor1')").fetchall()
+            conn2.close()
+
+            self.assertEqual(u, ("legacyuser", "Store Administrator"))
+            self.assertEqual(it, ("SKU-LEG1", 12))
+            self.assertEqual(len(new_roles), 3)
+        finally:
+            db_mod.DB_PATH = orig_db
+            if os.path.exists(temp_db):
+                try:
+                    os.remove(temp_db)
+                except Exception:
+                    pass
 
     def test_admin_staff_management_lifecycle(self):
         """Store Administrator can create staff, toggle their status, and deactivated staff cannot login."""
-        # Login as Admin
         self.app.post("/api/auth/login", json={
             "username": DEFAULT_DEMO_ADMIN,
             "password": DEFAULT_DEMO_ADMIN_PW
         })
 
-        # Create new staff cashier
         staff_user = f"csh_{uuid.uuid4().hex[:6]}"
         res_create = self.app.post("/api/staff/create", json={
             "username": staff_user,
@@ -63,20 +132,16 @@ class TestRoleBasedAccessControl(unittest.TestCase):
             "role": "Billing Cashier"
         })
         self.assertEqual(res_create.status_code, 200)
-        staff_data = res_create.get_json()["staff"]
-        staff_id = staff_data["id"]
+        staff_id = res_create.get_json()["staff"]["id"]
 
-        # List staff
         res_list = self.app.get("/api/staff")
         self.assertEqual(res_list.status_code, 200)
-        staff_ids = [s["id"] for s in res_list.get_json()["staff"]]
-        self.assertIn(staff_id, staff_ids)
+        self.assertIn(staff_id, [s["id"] for s in res_list.get_json()["staff"]])
 
-        # Toggle status to deactivated
+        # Deactivate
         res_toggle = self.app.post("/api/staff/toggle-status", json={"staff_id": staff_id})
         self.assertEqual(res_toggle.status_code, 200)
 
-        # Attempt to login with deactivated staff account -> should fail
         client_staff = app.test_client()
         res_staff_login = client_staff.post("/api/auth/login", json={
             "username": staff_user,
@@ -85,11 +150,10 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         self.assertEqual(res_staff_login.status_code, 401)
         self.assertIn("deactivated", res_staff_login.get_json()["message"].lower())
 
-        # Reactivate staff
+        # Reactivate
         res_toggle_back = self.app.post("/api/staff/toggle-status", json={"staff_id": staff_id})
         self.assertEqual(res_toggle_back.status_code, 200)
 
-        # Now staff can log in
         res_staff_login2 = client_staff.post("/api/auth/login", json={
             "username": staff_user,
             "password": "@Staff123"
@@ -99,13 +163,11 @@ class TestRoleBasedAccessControl(unittest.TestCase):
     def test_inventory_manager_permissions_and_restrictions(self):
         """Inventory Manager can manage inventory and GRN inwarding, but cannot access staff or clear logs."""
         client = app.test_client()
-        # Login as Inventory Manager
         client.post("/api/auth/login", json={
             "username": DEFAULT_DEMO_MANAGER,
             "password": DEFAULT_DEMO_MANAGER_PW
         })
 
-        # Can add inventory
         sku = f"SKU-{uuid.uuid4().hex[:4].upper()}"
         res_add = client.post("/api/inventory/add", json={
             "sku": sku,
@@ -117,89 +179,229 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         })
         self.assertEqual(res_add.status_code, 200)
 
-        # Can inward GRN
         res_grn = client.post("/api/inventory/grn", json={
             "sku": sku,
-            "supplier_name": "Apex Electronics Ltd",
+            "supplier_name": PRIMARY_VENDOR_NAME,
             "received_qty": 15,
             "unit_cost": 420.0
         })
         self.assertEqual(res_grn.status_code, 200)
         self.assertEqual(res_grn.get_json()["new_stock"], 25)
 
-        # Cannot access staff management -> 403 Forbidden
-        res_staff = client.get("/api/staff")
-        self.assertEqual(res_staff.status_code, 403)
-        self.assertIn("403 Forbidden", res_staff.get_json()["message"])
-
-        # Cannot clear system logs -> 403 Forbidden
-        res_logs = client.post("/api/logs/clear")
-        self.assertEqual(res_logs.status_code, 403)
-
-        # Cannot delete account -> 403 Forbidden
-        res_del = client.post("/api/auth/delete-account", json={"password": DEFAULT_DEMO_MANAGER_PW})
-        self.assertEqual(res_del.status_code, 403)
+        self.assertEqual(client.get("/api/staff").status_code, 403)
+        self.assertEqual(client.post("/api/logs/clear").status_code, 403)
+        self.assertEqual(client.post("/api/auth/delete-account", json={"password": DEFAULT_DEMO_MANAGER_PW}).status_code, 403)
+        self.assertEqual(client.get("/api/vendor/replenishment").status_code, 403)
+        self.assertEqual(client.get("/api/customer/invoices").status_code, 403)
 
     def test_billing_cashier_pos_and_restrictions(self):
         """Billing Cashier has read-only catalog access, cannot edit/delete/add items, but can process checkout."""
         client = app.test_client()
-        # Login as Billing Cashier
         client.post("/api/auth/login", json={
             "username": DEFAULT_DEMO_CASHIER,
             "password": DEFAULT_DEMO_CASHIER_PW
         })
 
-        # Read-only catalog is allowed
         res_inv = client.get("/api/inventory")
         self.assertEqual(res_inv.status_code, 200)
         items = res_inv.get_json()["items"]
         self.assertGreater(len(items), 0)
 
-        # Cannot add new SKU -> 403 Forbidden
-        res_add = client.post("/api/inventory/add", json={
-            "sku": "SKU-HACK",
-            "name": "Disallowed Item",
-            "category": "Electronics",
-            "quantity": 1,
-            "unit_price": 10.0
-        })
-        self.assertEqual(res_add.status_code, 403)
+        self.assertEqual(client.post("/api/inventory/add", json={"sku": "SKU-HACK", "name": "Disallowed", "category": "X", "quantity": 1, "unit_price": 10.0}).status_code, 403)
+        self.assertEqual(client.delete("/api/inventory/delete/SKU-1002").status_code, 403)
+        self.assertEqual(client.post("/api/inventory/stock", json={"sku": "SKU-1002", "delta": 5}).status_code, 403)
+        self.assertEqual(client.get("/api/bugs").status_code, 403)
+        self.assertEqual(client.get("/api/logs").status_code, 403)
+        self.assertEqual(client.get("/api/analytics/sqc").status_code, 403)
 
-        # Cannot delete SKU -> 403 Forbidden
-        res_del = client.delete("/api/inventory/delete/SKU-1002")
-        self.assertEqual(res_del.status_code, 403)
-
-        # Cannot modify stock directly -> 403 Forbidden
-        res_stock = client.post("/api/inventory/stock", json={"sku": "SKU-1002", "delta": 5})
-        self.assertEqual(res_stock.status_code, 403)
-
-        # Cannot access Defect Tracker -> 403 Forbidden
-        res_bugs = client.get("/api/bugs")
-        self.assertEqual(res_bugs.status_code, 403)
-
-        # Cannot access Logs -> 403 Forbidden
-        res_logs = client.get("/api/logs")
-        self.assertEqual(res_logs.status_code, 403)
-
-        # Can perform POS Checkout
-        test_item = items[0]
+        test_item = next(i for i in items if i["quantity"] > 1)
         initial_stock = test_item["quantity"]
-        if initial_stock > 1:
-            res_checkout = client.post("/api/pos/checkout", json={
-                "customer_name": "Test Customer",
-                "payment_method": "Card",
-                "items": [{"sku": test_item["sku"], "quantity": 1}],
-                "discount": 0.0
-            })
-            self.assertEqual(res_checkout.status_code, 200)
-            chk_data = res_checkout.get_json()
-            self.assertTrue(chk_data["success"])
-            self.assertIn("INV-", chk_data["invoice_number"])
+        res_checkout = client.post("/api/pos/checkout", json={
+            "customer_name": "Test Customer",
+            "payment_method": "Card",
+            "items": [{"sku": test_item["sku"], "quantity": 1}],
+            "discount": 0.0
+        })
+        self.assertEqual(res_checkout.status_code, 200)
+        chk_data = res_checkout.get_json()
+        self.assertIn("INV-", chk_data["invoice_number"])
 
-            # Verify stock deduction
-            res_inv_after = client.get("/api/inventory")
-            items_after = {it["sku"]: it["quantity"] for it in res_inv_after.get_json()["items"]}
-            self.assertEqual(items_after[test_item["sku"]], initial_stock - 1)
+        res_inv_after = client.get("/api/inventory")
+        items_after = {it["sku"]: it["quantity"] for it in res_inv_after.get_json()["items"]}
+        self.assertEqual(items_after[test_item["sku"]], initial_stock - 1)
+
+    def test_tqm_auditor_read_only_analytics_and_restrictions(self):
+        """Role 4: TQM Auditor can read bugs, logs, SQC Pareto & export audit CSV, but cannot mutate anything."""
+        client = app.test_client()
+        res_login = client.post("/api/auth/login", json={
+            "username": DEFAULT_DEMO_AUDITOR,
+            "password": DEFAULT_DEMO_AUDITOR_PW
+        })
+        self.assertEqual(res_login.status_code, 200)
+        self.assertEqual(res_login.get_json()["user"]["role"], "TQM Auditor")
+
+        # Allowed read-only endpoints
+        res_bugs = client.get("/api/bugs")
+        self.assertEqual(res_bugs.status_code, 200)
+        bugs = res_bugs.get_json()["bugs"]
+        self.assertGreater(len(bugs), 0)
+
+        res_logs = client.get("/api/logs")
+        self.assertEqual(res_logs.status_code, 200)
+
+        res_sqc = client.get("/api/analytics/sqc")
+        self.assertEqual(res_sqc.status_code, 200)
+        sqc_data = res_sqc.get_json()
+        self.assertIn("pareto", sqc_data)
+        self.assertIn("summary", sqc_data)
+
+        res_csv = client.get("/api/audit/export/csv")
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn("Bug ID,Module,Defect Classification", res_csv.get_data(as_text=True))
+
+        # Strictly blocked mutation & restricted routes (403 Forbidden + logs Poka-Yoke security event)
+        self.assertEqual(client.post("/api/bugs/status", json={"bug_id": bugs[0]["id"], "status": "Resolved"}).status_code, 403)
+        self.assertEqual(client.post("/api/bugs/clear-resolved").status_code, 403)
+        self.assertEqual(client.delete(f"/api/bugs/{bugs[0]['id']}").status_code, 403)
+        self.assertEqual(client.post("/api/logs/clear").status_code, 403)
+        self.assertEqual(client.post("/api/inventory/add", json={"sku": "SKU-AUD1", "name": "Bad", "category": "X", "quantity": 1, "unit_price": 10}).status_code, 403)
+        self.assertEqual(client.post("/api/pos/checkout", json={"items": [{"sku": "SKU-1002", "quantity": 1}]}).status_code, 403)
+        self.assertEqual(client.get("/api/staff").status_code, 403)
+
+    def test_b2b_customer_portal_isolation_and_live_catalog(self):
+        """Role 5: B2B Customer views live retail catalog without supplier costs, sees ONLY own invoices & balance."""
+        client = app.test_client()
+        res_login = client.post("/api/auth/login", json={
+            "username": DEFAULT_DEMO_CLIENT,
+            "password": DEFAULT_DEMO_CLIENT_PW
+        })
+        self.assertEqual(res_login.status_code, 200)
+        self.assertEqual(res_login.get_json()["user"]["role"], "B2B Customer")
+
+        # Catalog check: real-time items present, NO supplier_name / unit_cost exposed
+        res_cat = client.get("/api/customer/catalog")
+        self.assertEqual(res_cat.status_code, 200)
+        catalog = res_cat.get_json()["catalog"]
+        self.assertGreater(len(catalog), 0)
+        for item in catalog:
+            self.assertNotIn("supplier_name", item)
+            self.assertIn(item["availability"], ("In Stock", "Low Stock", "Out of Stock"))
+
+        # Own invoices & outstanding balance
+        res_inv = client.get("/api/customer/invoices")
+        self.assertEqual(res_inv.status_code, 200)
+        inv_data = res_inv.get_json()
+        self.assertGreaterEqual(inv_data["customer"]["outstanding_balance"], 0.0)
+        self.assertGreater(len(inv_data["invoices"]), 0)
+        own_invoice_no = inv_data["invoices"][0]["invoice_number"]
+        self.assertEqual(client.get(f"/api/customer/receipt/{own_invoice_no}").status_code, 200)
+
+        # Foreign retail order isolation: create a walk-in retail invoice via Cashier and verify client1 CANNOT read it
+        cashier = app.test_client()
+        cashier.post("/api/auth/login", json={"username": DEFAULT_DEMO_CASHIER, "password": DEFAULT_DEMO_CASHIER_PW})
+        chk = cashier.post("/api/pos/checkout", json={
+            "customer_name": "Random Retail Person",
+            "payment_method": "Cash",
+            "items": [{"sku": "SKU-1002", "quantity": 1}]
+        }).get_json()
+        foreign_inv = chk["invoice_number"]
+
+        res_foreign = client.get(f"/api/customer/receipt/{foreign_inv}")
+        self.assertEqual(res_foreign.status_code, 403)
+
+        # Blocked internal routes
+        self.assertEqual(client.get("/api/bugs").status_code, 403)
+        self.assertEqual(client.get("/api/logs").status_code, 403)
+        self.assertEqual(client.get("/api/inventory/grn/history").status_code, 403)
+        self.assertEqual(client.post("/api/inventory/stock", json={"sku": "SKU-1002", "delta": 1}).status_code, 403)
+
+    def test_supplier_portal_isolation_and_grn_replenishment(self):
+        """Role 6: Supplier sees ONLY own supplied items/alerts & own GRNs, without retail prices or other vendors."""
+        vendor = app.test_client()
+        res_login = vendor.post("/api/auth/login", json={
+            "username": DEFAULT_DEMO_VENDOR,
+            "password": DEFAULT_DEMO_VENDOR_PW
+        })
+        self.assertEqual(res_login.status_code, 200)
+        self.assertEqual(res_login.get_json()["user"]["role"], "Supplier")
+
+        res_rep = vendor.get("/api/vendor/replenishment")
+        self.assertEqual(res_rep.status_code, 200)
+        rep_data = res_rep.get_json()
+        self.assertEqual(rep_data["vendor"]["vendor_name"], PRIMARY_VENDOR_NAME)
+        self.assertGreater(len(rep_data["supplied_items"]), 0)
+        self.assertGreater(len(rep_data["low_stock_alerts"]), 0)
+        for item in rep_data["supplied_items"]:
+            # Must NOT expose retail selling price
+            self.assertNotIn("unit_price", item)
+            # Must NOT include secondary vendor's exclusive SKU-1004 / SKU-1007 / SKU-1008
+            self.assertNotIn(item["sku"], ("SKU-1004", "SKU-1007", "SKU-1008"))
+
+        res_grns = vendor.get("/api/vendor/grns")
+        self.assertEqual(res_grns.status_code, 200)
+        grns = res_grns.get_json()["grns"]
+        self.assertGreater(len(grns), 0)
+        for g in grns:
+            self.assertEqual(g["supplier_name"], PRIMARY_VENDOR_NAME)
+            self.assertNotEqual(g["supplier_name"], SECONDARY_VENDOR_NAME)
+
+        # Blocked internal & mutation routes
+        self.assertEqual(vendor.get("/api/inventory").status_code, 403)
+        self.assertEqual(vendor.get("/api/pos/history").status_code, 403)
+        self.assertEqual(vendor.get("/api/bugs").status_code, 403)
+        self.assertEqual(vendor.post("/api/inventory/grn", json={"sku": "SKU-1003", "supplier_name": PRIMARY_VENDOR_NAME, "received_qty": 10, "unit_cost": 100}).status_code, 403)
+
+    def test_cross_role_real_time_inventory_synchronization(self):
+        """Verify live inventory updates by Cashier & Manager immediately sync across Customer & Vendor portals."""
+        cashier = app.test_client()
+        manager = app.test_client()
+        client = app.test_client()
+        vendor = app.test_client()
+
+        cashier.post("/api/auth/login", json={"username": DEFAULT_DEMO_CASHIER, "password": DEFAULT_DEMO_CASHIER_PW})
+        manager.post("/api/auth/login", json={"username": DEFAULT_DEMO_MANAGER, "password": DEFAULT_DEMO_MANAGER_PW})
+        client.post("/api/auth/login", json={"username": DEFAULT_DEMO_CLIENT, "password": DEFAULT_DEMO_CLIENT_PW})
+        vendor.post("/api/auth/login", json={"username": DEFAULT_DEMO_VENDOR, "password": DEFAULT_DEMO_VENDOR_PW})
+
+        # Baseline stock for SKU-1005 (supplied by Apex Electronics Ltd)
+        before_cat = {i["sku"]: i["quantity"] for i in client.get("/api/customer/catalog").get_json()["catalog"]}
+        qty_before = before_cat["SKU-1005"]
+
+        # 1. Cashier sells 2 units of SKU-1005 to B2B Customer (client1) on Credit
+        cust_list = cashier.get("/api/customers").get_json()["customers"]
+        c1_id = cust_list[0]["customer_id"]
+        res_sale = cashier.post("/api/pos/checkout", json={
+            "customer_id": c1_id,
+            "payment_method": "Credit",
+            "items": [{"sku": "SKU-1005", "quantity": 2}],
+        })
+        self.assertEqual(res_sale.status_code, 200)
+        inv_num = res_sale.get_json()["invoice_number"]
+
+        # 2. Verify B2B Customer sees decreased stock AND the new invoice immediately
+        after_cat = {i["sku"]: i["quantity"] for i in client.get("/api/customer/catalog").get_json()["catalog"]}
+        self.assertEqual(after_cat["SKU-1005"], qty_before - 2)
+        client_invs = [x["invoice_number"] for x in client.get("/api/customer/invoices").get_json()["invoices"]]
+        self.assertIn(inv_num, client_invs)
+
+        # 3. Verify Supplier sees exact decreased stock too
+        vendor_items = {i["sku"]: i["quantity"] for i in vendor.get("/api/vendor/replenishment").get_json()["supplied_items"]}
+        self.assertEqual(vendor_items["SKU-1005"], qty_before - 2)
+
+        # 4. Manager inwards +5 units via GRN -> Supplier & Customer both see qty_before + 3 immediately
+        res_grn = manager.post("/api/inventory/grn", json={
+            "sku": "SKU-1005",
+            "supplier_name": PRIMARY_VENDOR_NAME,
+            "received_qty": 5,
+            "unit_cost": 610.0,
+        })
+        self.assertEqual(res_grn.status_code, 200)
+        grn_num = res_grn.get_json()["grn_number"]
+
+        vendor_items2 = {i["sku"]: i["quantity"] for i in vendor.get("/api/vendor/replenishment").get_json()["supplied_items"]}
+        self.assertEqual(vendor_items2["SKU-1005"], qty_before + 3)
+        vendor_grns = [g["grn_number"] for g in vendor.get("/api/vendor/grns").get_json()["grns"]]
+        self.assertIn(grn_num, vendor_grns)
 
     def test_pos_insufficient_stock_rejection(self):
         """Poka-yoke: Cashier cannot sell more stock than is available."""
