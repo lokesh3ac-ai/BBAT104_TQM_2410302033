@@ -328,6 +328,23 @@ def init_db():
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_grn_user_id ON goods_receipts(user_id);")
 
+    # 8. Incoming Vendor Dispatch Notices Table (Maker-Checker Supply Loop)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS vendor_dispatches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        store_owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        vendor_username TEXT NOT NULL,
+        vendor_name TEXT NOT NULL,
+        sku_code TEXT NOT NULL,
+        item_name TEXT NOT NULL,
+        dispatched_qty INTEGER NOT NULL CHECK(dispatched_qty > 0),
+        unit_cost REAL NOT NULL DEFAULT 0.0 CHECK(unit_cost >= 0),
+        status TEXT NOT NULL CHECK(status IN ('Pending', 'Received', 'Rejected')) DEFAULT 'Pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_vendor_dispatches_owner_status ON vendor_dispatches(store_owner_id, status);")
+
     # =========================================================================
     # SEED 6-ROLE DEMO ACCOUNTS & LINKED ENTITY PROFILES
     # =========================================================================

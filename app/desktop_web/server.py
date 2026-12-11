@@ -1263,6 +1263,27 @@ def api_vendor_replenishment():
     conn = get_connection()
     try:
         cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT id, sku_code, vendor_name, dispatched_qty, unit_cost, created_at
+            FROM vendor_dispatches
+            WHERE (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL)) AND status = 'Pending'
+            ORDER BY id DESC
+            """,
+            (tenant_id, tenant_id),
+        )
+        pending_map = {}
+        for pd in cursor.fetchall():
+            pd_sku = str(pd[1]).strip().upper()
+            if pd_sku not in pending_map:
+                pending_map[pd_sku] = {
+                    "id": pd[0],
+                    "vendor_name": pd[2],
+                    "dispatched_qty": int(pd[3]),
+                    "unit_cost": float(pd[4] or 0.0),
+                    "created_at": pd[5],
+                }
+
         if role in ("Store Administrator", "Inventory Manager"):
             cursor.execute(
                 """
@@ -1302,6 +1323,7 @@ def api_vendor_replenishment():
                     "status": status,
                     "supplier_name": r[7] or "Unassigned",
                     "updated_at": r[6],
+                    "pending_dispatch": pending_map.get(str(r[1]).strip().upper()),
                 }
                 supplied_items.append(item_entry)
                 if needs_replenish:
@@ -1322,6 +1344,7 @@ def api_vendor_replenishment():
                 "counts": {
                     "total_supplied": len(supplied_items),
                     "alerts_count": len(low_stock_alerts),
+                    "pending_dispatches_count": len(pending_map),
                 },
             })
 
@@ -1363,6 +1386,9 @@ def api_vendor_replenishment():
             reorder = int(r[5])
             needs_replenish = qty <= reorder
             status = "Out of Stock" if qty == 0 else ("Low Stock - Replenish" if needs_replenish else "Healthy")
+            pd_entry = pending_map.get(str(r[1]).strip().upper())
+            if pd_entry and pd_entry["vendor_name"].strip().lower() != v_name.strip().lower():
+                pd_entry = None
             item_entry = {
                 "id": r[0],
                 "sku": r[1],
@@ -1374,6 +1400,7 @@ def api_vendor_replenishment():
                 "needs_replenishment": needs_replenish,
                 "status": status,
                 "updated_at": r[6],
+                "pending_dispatch": pd_entry,
             }
             supplied_items.append(item_entry)
             if needs_replenish:
@@ -1547,6 +1574,44 @@ def api_vendor_item_detail(sku):
         last_grn = grn_rows[0] if grn_rows else None
         total_supplied_qty = sum(int(r[2] or 0) for r in grn_rows)
 
+        if role == "Supplier":
+            cursor.execute(
+                """
+                SELECT id, dispatched_qty, unit_cost, status, created_at
+                FROM vendor_dispatches
+                WHERE (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+                  AND UPPER(sku_code) = UPPER(?)
+                  AND vendor_name = ? COLLATE NOCASE
+                  AND status = 'Pending'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (tenant_id, tenant_id, item_sku, v_name),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT id, dispatched_qty, unit_cost, status, created_at
+                FROM vendor_dispatches
+                WHERE (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+                  AND UPPER(sku_code) = UPPER(?)
+                  AND status = 'Pending'
+                ORDER BY id DESC LIMIT 1
+                """,
+                (tenant_id, tenant_id, item_sku),
+            )
+        pd_row = cursor.fetchone()
+        pending_dispatch = (
+            {
+                "id": pd_row[0],
+                "dispatched_qty": int(pd_row[1]),
+                "unit_cost": float(pd_row[2] or 0.0),
+                "status": pd_row[3],
+                "created_at": pd_row[4],
+            }
+            if pd_row
+            else None
+        )
+
         return jsonify({
             "success": True,
             "item": {
@@ -1561,6 +1626,7 @@ def api_vendor_item_detail(sku):
                 "status": status,
                 "supplier_name": item_supplier or v_name or "Unassigned",
                 "updated_at": created_at,
+                "pending_dispatch": pending_dispatch,
             },
             "supply_history": {
                 "grn_count": len(grn_rows),
@@ -1641,9 +1707,9 @@ def api_vendor_grn_detail(grn_number):
 @require_roles("Supplier")
 def api_vendor_dispatch_notice():
     """
-    Maker-Checker Poka-Yoke Workflow:
-    Allows authenticated Suppliers to notify the store of an upcoming stock dispatch
-    for GRN verification WITHOUT directly altering live warehouse inventory stock.
+    Maker-Checker Poka-Yoke Workflow (Maker Step):
+    Inserts a 'Pending' shipment into vendor_dispatches WITHOUT altering items.quantity.
+    Prevents duplicate pending dispatches for the same SKU.
     """
     user = get_current_user()
     tenant_id = get_request_user_id()
@@ -1677,15 +1743,16 @@ def api_vendor_dispatch_notice():
         item_sku, item_name, cur_qty, reorder_lvl, item_supplier = irow
         cursor.execute(
             """
-            SELECT 1 FROM goods_receipts
+            SELECT unit_cost FROM goods_receipts
             WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
               AND UPPER(sku) = UPPER(?)
               AND supplier_name = ? COLLATE NOCASE
-            LIMIT 1
+            ORDER BY grn_id DESC LIMIT 1
             """,
             (tenant_id, tenant_id, item_sku, v_name),
         )
-        supplied_before = cursor.fetchone() is not None
+        last_grn_cost_row = cursor.fetchone()
+        supplied_before = last_grn_cost_row is not None
         if item_supplier.strip().lower() != v_name.strip().lower() and not supplied_before:
             audit_detail = f"Supplier '{user.get('username')}' attempted dispatch notice for non-assigned SKU {item_sku}"
             log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
@@ -1708,25 +1775,295 @@ def api_vendor_dispatch_notice():
         if dispatch_qty <= 0:
             return jsonify({"success": False, "message": "Dispatch quantity must be greater than 0."}), 400
 
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        raw_cost = data.get("unit_cost")
+        if raw_cost is not None and str(raw_cost).strip() != "":
+            try:
+                unit_cost = max(0.0, float(raw_cost))
+            except (ValueError, TypeError):
+                return jsonify({"success": False, "message": "Unit cost must be a valid number."}), 400
+        else:
+            unit_cost = float(last_grn_cost_row[0]) if last_grn_cost_row else 0.0
+
+        # Prevent duplicate Pending dispatch for the exact same SKU & store
+        cursor.execute("BEGIN IMMEDIATE;")
+        cursor.execute(
+            """
+            SELECT id, dispatched_qty, created_at
+            FROM vendor_dispatches
+            WHERE (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+              AND UPPER(sku_code) = UPPER(?)
+              AND status = 'Pending'
+            LIMIT 1
+            """,
+            (tenant_id, tenant_id, item_sku),
+        )
+        existing_pd = cursor.fetchone()
+        if existing_pd:
+            conn.rollback()
+            return jsonify({
+                "success": False,
+                "already_pending": True,
+                "message": f"Dispatch Already Pending for {item_sku} (+{existing_pd[1]} units sent at {existing_pd[2]}).",
+                "pending_dispatch": {
+                    "id": existing_pd[0],
+                    "sku_code": item_sku,
+                    "dispatched_qty": int(existing_pd[1]),
+                    "status": "Pending",
+                    "created_at": existing_pd[2],
+                },
+            }), 409
+
+        cursor.execute(
+            """
+            INSERT INTO vendor_dispatches
+                (store_owner_id, vendor_username, vendor_name, sku_code, item_name, dispatched_qty, unit_cost, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')
+            """,
+            (tenant_id, user.get("username", ""), v_name, item_sku, item_name, dispatch_qty, round(unit_cost, 2)),
+        )
+        dispatch_id = cursor.lastrowid
+        cursor.execute("SELECT created_at FROM vendor_dispatches WHERE id = ?", (dispatch_id,))
+        created_at = cursor.fetchone()[0]
+        conn.commit()
+
         log_audit_event(
             "VendorDispatch",
-            f"[DispatchNotice] Vendor: '{v_name}' | SKU: '{item_sku}' | Item: '{item_name}' | "
-            f"Recommended Dispatch Qty: +{dispatch_qty} units | Timestamp: {ts} | Status: Pending GRN Verification",
+            f"[DispatchNotice] ID #{dispatch_id} | Vendor: '{v_name}' | SKU: '{item_sku}' | Item: '{item_name}' | "
+            f"Recommended Dispatch Qty: +{dispatch_qty} units | Unit Cost: ₹{unit_cost:.2f} | Timestamp: {created_at} | Status: Pending GRN Verification",
         )
 
         return jsonify({
             "success": True,
             "dispatch_notice": {
+                "id": dispatch_id,
+                "store_owner_id": tenant_id,
+                "vendor_username": user.get("username", ""),
                 "vendor_name": v_name,
                 "sku": item_sku,
+                "sku_code": item_sku,
                 "item_name": item_name,
+                "dispatched_qty": dispatch_qty,
                 "dispatch_qty": dispatch_qty,
-                "status": "Dispatch Notice Sent",
-                "timestamp": ts,
+                "unit_cost": round(unit_cost, 2),
+                "db_status": "Pending",
+                "status": "Dispatch Notice Sent (Awaiting Store GRN)",
+                "created_at": created_at,
+                "timestamp": created_at,
             },
             "message": f"Dispatch notice for +{dispatch_qty} units of {item_sku} sent to Store Inventory Manager for GRN verification.",
         })
+    except Exception as e:
+        conn.rollback()
+        log_system_error("VendorDispatch", f"Dispatch insert failed: {e}")
+        return jsonify({"success": False, "message": f"Failed to submit dispatch notice: {e}"}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/api/inventory/dispatches/pending", methods=["GET"])
+@require_roles("Store Administrator", "Inventory Manager")
+def api_list_pending_dispatches():
+    """Lists incoming Pending vendor dispatches awaiting Store Manager / Admin GRN verification."""
+    tenant_id = get_request_user_id()
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT d.id, d.vendor_username, d.vendor_name, d.sku_code, d.item_name, d.dispatched_qty,
+                   d.unit_cost, d.status, d.created_at, COALESCE(i.quantity, 0)
+            FROM vendor_dispatches d
+            LEFT JOIN items i
+              ON UPPER(i.sku) = UPPER(d.sku_code)
+             AND (i.user_id = d.store_owner_id OR (i.user_id IS NULL AND d.store_owner_id IS NULL))
+            WHERE (d.store_owner_id = ? OR (? IS NULL AND d.store_owner_id IS NULL))
+              AND d.status = 'Pending'
+            ORDER BY d.id DESC
+            """,
+            (tenant_id, tenant_id),
+        )
+        dispatches = [
+            {
+                "id": r[0],
+                "vendor_username": r[1],
+                "vendor_name": r[2],
+                "sku_code": r[3],
+                "item_name": r[4],
+                "dispatched_qty": int(r[5]),
+                "unit_cost": float(r[6] or 0.0),
+                "status": r[7],
+                "created_at": r[8],
+                "current_stock": int(r[9] or 0),
+            }
+            for r in cursor.fetchall()
+        ]
+        return jsonify({"success": True, "dispatches": dispatches, "count": len(dispatches)})
+    finally:
+        conn.close()
+
+
+@app.route("/api/inventory/dispatches/<int:dispatch_id>/verify", methods=["POST"])
+@require_roles("Store Administrator", "Inventory Manager")
+def api_verify_dispatch_grn(dispatch_id):
+    """
+    Checker Step (1-Click GRN Verification):
+    Atomically increments items stock, creates an official confirmed GRN in goods_receipts,
+    marks the vendor_dispatches row as 'Received', and writes a [VerifiedGRN] audit event.
+    """
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    inwarded_by = user.get("username", "Manager") if user else "Manager"
+    data = request.json or {}
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
+        cursor.execute(
+            """
+            SELECT id, store_owner_id, vendor_username, vendor_name, sku_code, item_name, dispatched_qty, unit_cost, status
+            FROM vendor_dispatches
+            WHERE id = ? AND (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+            LIMIT 1
+            """,
+            (dispatch_id, tenant_id, tenant_id),
+        )
+        drow = cursor.fetchone()
+        if not drow:
+            conn.rollback()
+            return jsonify({"success": False, "message": f"Dispatch #{dispatch_id} not found."}), 404
+
+        _did, _owner, _vuser, v_name, sku_code, item_name, dispatched_qty, default_cost, cur_status = drow
+        if cur_status != "Pending":
+            conn.rollback()
+            return jsonify({"success": False, "message": f"Dispatch #{dispatch_id} is already '{cur_status}'."}), 409
+
+        dispatched_qty = int(dispatched_qty)
+        if data.get("unit_cost") is not None and str(data.get("unit_cost")).strip() != "":
+            try:
+                unit_cost = float(data.get("unit_cost"))
+                if unit_cost < 0:
+                    raise ValueError()
+            except (ValueError, TypeError):
+                conn.rollback()
+                return jsonify({"success": False, "message": "Unit cost must be non-negative."}), 400
+        else:
+            unit_cost = float(default_cost or 0.0)
+
+        grn_number = str(data.get("grn_number", "")).strip()
+        if not grn_number:
+            grn_number = f"GRN-{datetime.now().strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+
+        cursor.execute(
+            """
+            SELECT item_id, quantity, COALESCE(supplier_name, '')
+            FROM items
+            WHERE UPPER(sku) = UPPER(?) AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (sku_code, tenant_id, tenant_id),
+        )
+        item_row = cursor.fetchone()
+        if not item_row:
+            conn.rollback()
+            return jsonify({"success": False, "message": f"SKU '{sku_code}' no longer exists in catalog."}), 404
+
+        item_id, old_qty, existing_sup = item_row
+        new_qty = int(old_qty) + dispatched_qty
+
+        if not existing_sup:
+            cursor.execute(
+                "UPDATE items SET quantity = ?, supplier_name = ? WHERE item_id = ?",
+                (new_qty, v_name, item_id),
+            )
+        else:
+            cursor.execute(
+                "UPDATE items SET quantity = ? WHERE item_id = ?",
+                (new_qty, item_id),
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO goods_receipts (user_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (tenant_id, grn_number, v_name, sku_code, dispatched_qty, round(unit_cost, 2), inwarded_by),
+        )
+
+        cursor.execute("UPDATE vendor_dispatches SET status = 'Received' WHERE id = ?", (dispatch_id,))
+        conn.commit()
+
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        log_audit_event(
+            "GRN",
+            f"[VerifiedGRN] {grn_number} verified by '{inwarded_by}' (Checker) for Dispatch #{dispatch_id} | "
+            f"Vendor: '{v_name}' | SKU: '{sku_code}' ({item_name}) | Qty: +{dispatched_qty} | "
+            f"Stock: {old_qty} -> {new_qty} | Timestamp: {ts}",
+        )
+
+        return jsonify({
+            "success": True,
+            "grn_number": grn_number,
+            "dispatch_id": dispatch_id,
+            "sku": sku_code,
+            "received_qty": dispatched_qty,
+            "new_stock": new_qty,
+            "message": f"Verified GRN {grn_number}: +{dispatched_qty} units of {sku_code} received from {v_name} (New Stock: {new_qty}).",
+        })
+    except Exception as e:
+        conn.rollback()
+        log_system_error("GRN", f"Verify dispatch #{dispatch_id} failed: {e}")
+        return jsonify({"success": False, "message": f"Verification failed: {e}"}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/api/inventory/dispatches/<int:dispatch_id>/reject", methods=["POST"])
+@require_roles("Store Administrator", "Inventory Manager")
+def api_reject_dispatch_grn(dispatch_id):
+    """Allows Store Manager / Admin to reject a Pending vendor dispatch without modifying inventory stock."""
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    actor = user.get("username", "Manager") if user else "Manager"
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE;")
+        cursor.execute(
+            """
+            SELECT id, vendor_name, sku_code, dispatched_qty, status
+            FROM vendor_dispatches
+            WHERE id = ? AND (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
+            LIMIT 1
+            """,
+            (dispatch_id, tenant_id, tenant_id),
+        )
+        drow = cursor.fetchone()
+        if not drow:
+            conn.rollback()
+            return jsonify({"success": False, "message": f"Dispatch #{dispatch_id} not found."}), 404
+        if drow[4] != "Pending":
+            conn.rollback()
+            return jsonify({"success": False, "message": f"Dispatch #{dispatch_id} is already '{drow[4]}'."}), 409
+
+        cursor.execute("UPDATE vendor_dispatches SET status = 'Rejected' WHERE id = ?", (dispatch_id,))
+        conn.commit()
+
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        log_audit_event(
+            "GRN",
+            f"[RejectedDispatch] Dispatch #{dispatch_id} rejected by '{actor}' | Vendor: '{drow[1]}' | "
+            f"SKU: '{drow[2]}' (+{drow[3]} units) | Warehouse stock unchanged | Timestamp: {ts}",
+        )
+        return jsonify({
+            "success": True,
+            "dispatch_id": dispatch_id,
+            "status": "Rejected",
+            "message": f"Dispatch #{dispatch_id} for {drow[2]} marked as Rejected.",
+        })
+    except Exception as e:
+        conn.rollback()
+        log_system_error("GRN", f"Reject dispatch #{dispatch_id} failed: {e}")
+        return jsonify({"success": False, "message": f"Rejection failed: {e}"}), 500
     finally:
         conn.close()
 

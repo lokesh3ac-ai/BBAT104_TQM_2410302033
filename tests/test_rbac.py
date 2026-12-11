@@ -865,52 +865,115 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
         vendor = self._login(DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW)
 
-        # 1) HTML check: Send Dispatch Notice button, Replenish Now tooltip, Dispatch Notice Sent session status
+        # 1) HTML check: Maker-Checker UI elements & strict sidebar visibility helper
         html = admin.get("/").get_data(as_text=True)
         for token in (
             "vs-dispatch-btn",
             "sendVendorDispatchNotice",
             "Status indicator — stock below reorder threshold",
-            "Dispatch Notice Sent",
-            "dispatchedSkusSession",
+            "Dispatch Notice Sent (Awaiting Store GRN)",
+            "grn-pending-dispatches-section",
+            "verifyVendorDispatch",
+            "rejectVendorDispatch",
+            "setElemVisible",
         ):
             self.assertIn(token, html)
 
-        # 2) Maker-Checker Check on SKU-1003 (owned by Apex Electronics Ltd, stock=3, reorder=5 -> recommended +7)
-        inv_before = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
-        self.assertIn("SKU-1003", inv_before)
-        orig_qty = inv_before["SKU-1003"]["quantity"]
+        # 2) Isolated End-to-End Maker-Checker Supply Loop (Vendor Dispatch -> Pending Queue -> 1-Click Verify GRN)
+        loop_sku = f"SKU-MC{uuid.uuid4().hex[:5].upper()}"
+        res_add = admin.post("/api/inventory/add", json={
+            "sku": loop_sku,
+            "name": f"MakerChecker Monitor {loop_sku}",
+            "category": "Display",
+            "quantity": 3,
+            "unit_price": 18500.0,
+            "reorder_level": 5,
+            "supplier_name": PRIMARY_VENDOR_NAME,
+        })
+        self.assertEqual(res_add.status_code, 200)
 
-        res_dispatch = vendor.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1003"})
-        self.assertEqual(res_dispatch.status_code, 200)
-        d_json = res_dispatch.get_json()
-        self.assertTrue(d_json["success"])
-        self.assertEqual(d_json["dispatch_notice"]["status"], "Dispatch Notice Sent")
-        expected_rec = max(0, (inv_before["SKU-1003"]["reorder_level"] * 2) - orig_qty)
-        if expected_rec > 0:
-            self.assertEqual(d_json["dispatch_notice"]["dispatch_qty"], expected_rec)
-            self.assertIn(f"+{expected_rec} units of SKU-1003", d_json["message"])
+        try:
+            # Maker step: Vendor sends Dispatch Notice (+7 recommended)
+            res_dispatch = vendor.post("/api/vendor/dispatch-notice", json={"sku": loop_sku, "unit_cost": 14000.0})
+            self.assertEqual(res_dispatch.status_code, 200)
+            d_json = res_dispatch.get_json()
+            self.assertTrue(d_json["success"])
+            dispatch_id = d_json["dispatch_notice"]["id"]
+            self.assertEqual(d_json["dispatch_notice"]["dispatch_qty"], 7)
+            self.assertEqual(d_json["dispatch_notice"]["status"], "Dispatch Notice Sent (Awaiting Store GRN)")
+            self.assertEqual(d_json["dispatch_notice"]["db_status"], "Pending")
 
-        # Strict Poka-Yoke: live warehouse stock in items table MUST NOT change after dispatch notice!
-        inv_after = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
-        self.assertEqual(inv_after["SKU-1003"]["quantity"], orig_qty)
+            # Duplicate pending dispatch for exact same SKU blocked with HTTP 409 "Dispatch Already Pending"
+            res_dup = vendor.post("/api/vendor/dispatch-notice", json={"sku": loop_sku})
+            self.assertEqual(res_dup.status_code, 409)
+            self.assertIn("Dispatch Already Pending", res_dup.get_json()["message"])
 
-        # Dispatch alert logged in Live Audit Console
-        logs_blob = "\n".join(admin.get("/api/logs").get_json()["logs"])
-        self.assertIn("[DispatchNotice]", logs_blob)
-        self.assertIn("SKU-1003", logs_blob)
-        self.assertIn(PRIMARY_VENDOR_NAME, logs_blob)
+            # Poka-Yoke check: live warehouse stock in items MUST NOT change before Manager GRN verification
+            inv_mid = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
+            self.assertEqual(inv_mid[loop_sku]["quantity"], 3)
 
-        # 3) Foreign SKU blocked (SKU-1004 belongs to Secondary Vendor) -> 403 Forbidden
-        res_foreign = vendor.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1004", "dispatch_qty": 10})
-        self.assertEqual(res_foreign.status_code, 403)
+            # Vendor item detail & replenishment show persisted pending_dispatch
+            v_item_detail = vendor.get(f"/api/vendor/item/{loop_sku}").get_json()["item"]
+            self.assertIsNotNone(v_item_detail["pending_dispatch"])
+            self.assertEqual(v_item_detail["pending_dispatch"]["id"], dispatch_id)
 
-        # 4) Unauthorized roles blocked with 403 Forbidden
-        for blocked in (admin, manager, cashier, auditor, client):
-            self.assertEqual(
-                blocked.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1003", "dispatch_qty": 7}).status_code,
-                403,
-            )
+            # Manager sees pending dispatch in GRN Verification queue
+            pending_list = manager.get("/api/inventory/dispatches/pending").get_json()["dispatches"]
+            self.assertTrue(any(d["id"] == dispatch_id and d["sku_code"] == loop_sku and d["status"] == "Pending" for d in pending_list))
+
+            # Checker step: Manager clicks "Verify & Receive GRN"
+            res_verify = manager.post(f"/api/inventory/dispatches/{dispatch_id}/verify", json={})
+            self.assertEqual(res_verify.status_code, 200)
+            v_json = res_verify.get_json()
+            self.assertTrue(v_json["success"])
+            self.assertEqual(v_json["new_stock"], 10)
+            grn_num = v_json["grn_number"]
+
+            # Stock updated atomically in items, pending cleared, and GRN immediately appears in Vendor Delivery Ledger
+            inv_final = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
+            self.assertEqual(inv_final[loop_sku]["quantity"], 10)
+            pending_after = manager.get("/api/inventory/dispatches/pending").get_json()["dispatches"]
+            self.assertFalse(any(d["id"] == dispatch_id for d in pending_after))
+            v_grns = vendor.get("/api/vendor/grns").get_json()["grns"]
+            self.assertTrue(any(g["grn_number"] == grn_num and g["sku"] == loop_sku and g["received_qty"] == 7 for g in v_grns))
+
+            # Audit Console contains both [DispatchNotice] and [VerifiedGRN]
+            logs_blob = "\n".join(admin.get("/api/logs").get_json()["logs"])
+            self.assertIn("[DispatchNotice]", logs_blob)
+            self.assertIn("[VerifiedGRN]", logs_blob)
+            self.assertIn(loop_sku, logs_blob)
+
+            # Optional Reject flow: Vendor sends dispatch -> Admin rejects -> stock remains 10
+            res_d2 = vendor.post("/api/vendor/dispatch-notice", json={"sku": loop_sku, "dispatch_qty": 4})
+            self.assertEqual(res_d2.status_code, 200)
+            d2_id = res_d2.get_json()["dispatch_notice"]["id"]
+            res_rej = admin.post(f"/api/inventory/dispatches/{d2_id}/reject", json={})
+            self.assertEqual(res_rej.status_code, 200)
+            inv_rej = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
+            self.assertEqual(inv_rej[loop_sku]["quantity"], 10)
+
+            # 3) Foreign SKU & Cross-Role RBAC checks -> 403 Forbidden
+            res_foreign = vendor.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1004", "dispatch_qty": 10})
+            self.assertEqual(res_foreign.status_code, 403)
+
+            for blocked in (admin, manager, cashier, auditor, client):
+                self.assertEqual(
+                    blocked.post("/api/vendor/dispatch-notice", json={"sku": loop_sku, "dispatch_qty": 5}).status_code,
+                    403,
+                )
+            for blocked in (cashier, auditor, client, vendor):
+                self.assertEqual(blocked.get("/api/inventory/dispatches/pending").status_code, 403)
+                self.assertEqual(blocked.post(f"/api/inventory/dispatches/{dispatch_id}/verify", json={}).status_code, 403)
+                self.assertEqual(blocked.post(f"/api/inventory/dispatches/{dispatch_id}/reject", json={}).status_code, 403)
+        finally:
+            conn = get_connection()
+            try:
+                conn.execute("DELETE FROM vendor_dispatches WHERE sku_code = ?", (loop_sku,))
+                conn.execute("DELETE FROM goods_receipts WHERE sku = ?", (loop_sku,))
+                conn.commit()
+            finally:
+                conn.close()
+            admin.delete(f"/api/inventory/delete/{loop_sku}")
 
 
 if __name__ == "__main__":

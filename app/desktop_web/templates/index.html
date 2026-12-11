@@ -34,6 +34,8 @@
     }
   </script>
   <style>
+    .hidden { display: none !important; }
+
     /* Custom Scrollbars */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -286,6 +288,7 @@
         <button id="header-btn-grn" onclick="openModal('grnModal')" class="flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-sm shadow-blue-600/20" title="Goods Receipt Note (GRN) Inwarding">
           <i data-lucide="truck" class="w-4 h-4"></i>
           <span>Inward Stock (GRN)</span>
+          <span id="badge-grn-pending" class="hidden px-1.5 py-0.5 rounded-full bg-white text-blue-700 font-mono font-bold text-[10px] leading-none">0</span>
         </button>
         
         <!-- Export CSV (Visible to Admin & Manager) -->
@@ -1572,8 +1575,8 @@
   </div>
 
   <!-- 4. GOODS RECEIPT NOTE (GRN) INWARDING MODAL -->
-  <div id="grnModal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-blue-200 dark:border-blue-900 p-6 space-y-4 shadow-2xl">
+  <div id="grnModal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 modal-backdrop-close">
+    <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-blue-200 dark:border-blue-900 p-6 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
         <div class="flex items-center space-x-2">
           <div class="p-2 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-600">
@@ -1581,12 +1584,30 @@
           </div>
           <div>
             <h3 class="text-base font-bold text-slate-900 dark:text-white">Goods Receipt Note (GRN)</h3>
-            <p class="text-xs text-slate-500">Inward batch stock from supplier</p>
+            <p class="text-xs text-slate-500">Verify incoming vendor dispatches or inward direct batch stock</p>
           </div>
         </div>
         <button onclick="closeModal('grnModal')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
+      </div>
+
+      <!-- Pending Vendor Dispatches Queue (Maker-Checker Verification) -->
+      <div id="grn-pending-dispatches-section" class="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-2">
+            <span class="text-xs font-bold text-amber-800 dark:text-amber-300">📦 Pending Vendor Dispatches</span>
+            <span id="grn-pending-count-pill" class="px-1.5 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900 text-amber-900 dark:text-amber-200 font-mono font-bold text-[10px]">0</span>
+          </div>
+          <button type="button" onclick="loadPendingDispatches()" class="text-[11px] font-semibold text-blue-600 hover:underline">Refresh</button>
+        </div>
+        <div id="grn-pending-dispatches-list" class="space-y-2 max-h-48 overflow-y-auto text-xs">
+          <p class="text-[11px] text-slate-500 py-2 text-center">No pending vendor dispatches awaiting verification.</p>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-100 dark:border-slate-800 pt-2">
+        <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Manual Direct GRN Entry</p>
       </div>
 
       <form onsubmit="handleInwardGRN(event)" class="space-y-3">
@@ -2475,79 +2496,85 @@
       const kpiRibbon = document.getElementById('kpi-ribbon');
       const kpiBugsCard = document.getElementById('kpi-card-bugs');
 
-      // Reset all nav items & action controls before enabling per-role
-      [navInv, navPos, navBugs, navSqc, navLogs, navClient, navVendor, navSettings].forEach(el => el && el.classList.add('hidden'));
-      [btnAdd, btnGrn, btnExport, btnExportAudit, btnClearBugs, btnClearLogs, staffPanel, dangerZone].forEach(el => el && el.classList.add('hidden'));
+      const setElemVisible = (el, visible) => {
+        if (!el) return;
+        el.classList.toggle('hidden', !visible);
+        el.style.display = visible ? '' : 'none';
+      };
+
+      // Reset all nav items & action controls before enabling strictly per-role
+      [navInv, navPos, navBugs, navSqc, navLogs, navClient, navVendor, navSettings].forEach(el => setElemVisible(el, false));
+      [btnAdd, btnGrn, btnExport, btnExportAudit, btnClearBugs, btnClearLogs, staffPanel, dangerZone].forEach(el => setElemVisible(el, false));
 
       if (role === 'Store Administrator') {
         // Show ALL 8 workspaces
-        navInv.classList.remove('hidden');
-        navPos.classList.remove('hidden');
-        navBugs.classList.remove('hidden');
-        navSqc.classList.remove('hidden');
-        navLogs.classList.remove('hidden');
-        navClient.classList.remove('hidden');
-        navVendor.classList.remove('hidden');
-        navSettings.classList.remove('hidden');
+        setElemVisible(navInv, true);
+        setElemVisible(navPos, true);
+        setElemVisible(navBugs, true);
+        setElemVisible(navSqc, true);
+        setElemVisible(navLogs, true);
+        setElemVisible(navClient, true);
+        setElemVisible(navVendor, true);
+        setElemVisible(navSettings, true);
         invLabel.textContent = "Inventory Master";
 
-        btnAdd.classList.remove('hidden');
-        btnGrn.classList.remove('hidden');
-        btnExport.classList.remove('hidden');
-        btnExportAudit.classList.remove('hidden');
-        btnClearBugs.classList.remove('hidden');
-        btnClearLogs.classList.remove('hidden');
-        staffPanel.classList.remove('hidden');
-        dangerZone.classList.remove('hidden');
-        kpiRibbon.classList.remove('hidden');
-        kpiBugsCard.classList.remove('hidden');
+        setElemVisible(btnAdd, true);
+        setElemVisible(btnGrn, true);
+        setElemVisible(btnExport, true);
+        setElemVisible(btnExportAudit, true);
+        setElemVisible(btnClearBugs, true);
+        setElemVisible(btnClearLogs, true);
+        setElemVisible(staffPanel, true);
+        setElemVisible(dangerZone, true);
+        setElemVisible(kpiRibbon, true);
+        setElemVisible(kpiBugsCard, true);
         switchView('inventory');
 
       } else if (role === 'Inventory Manager') {
         // Show ONLY: Inventory Master, Vendor Supply Portal, Defect Tracker
-        navInv.classList.remove('hidden');
-        navVendor.classList.remove('hidden');
-        navBugs.classList.remove('hidden');
+        setElemVisible(navInv, true);
+        setElemVisible(navVendor, true);
+        setElemVisible(navBugs, true);
         invLabel.textContent = "Inventory Master";
 
-        btnAdd.classList.remove('hidden');
-        btnGrn.classList.remove('hidden');
-        btnExport.classList.remove('hidden');
-        btnClearBugs.classList.remove('hidden');
-        kpiRibbon.classList.remove('hidden');
-        kpiBugsCard.classList.remove('hidden');
+        setElemVisible(btnAdd, true);
+        setElemVisible(btnGrn, true);
+        setElemVisible(btnExport, true);
+        setElemVisible(btnClearBugs, true);
+        setElemVisible(kpiRibbon, true);
+        setElemVisible(kpiBugsCard, true);
         switchView('inventory');
 
       } else if (role === 'Billing Cashier') {
         // Show ONLY: Catalog (Read-Only) and POS / Express Billing
-        navInv.classList.remove('hidden');
-        navPos.classList.remove('hidden');
+        setElemVisible(navInv, true);
+        setElemVisible(navPos, true);
         invLabel.textContent = "Catalog (Read-Only)";
 
-        kpiRibbon.classList.remove('hidden');
-        kpiBugsCard.classList.add('hidden');
+        setElemVisible(kpiRibbon, true);
+        setElemVisible(kpiBugsCard, false);
         switchView('pos');
 
       } else if (role === 'TQM Auditor') {
         // Show ONLY: Defect Tracker, SQC & Pareto Analytics, Live Audit Console (Read-Only)
-        navBugs.classList.remove('hidden');
-        navSqc.classList.remove('hidden');
-        navLogs.classList.remove('hidden');
+        setElemVisible(navBugs, true);
+        setElemVisible(navSqc, true);
+        setElemVisible(navLogs, true);
 
-        btnExportAudit.classList.remove('hidden');
-        kpiRibbon.classList.add('hidden');
+        setElemVisible(btnExportAudit, true);
+        setElemVisible(kpiRibbon, false);
         switchView('bugs');
 
       } else if (role === 'B2B Customer') {
         // Show ONLY: Client Portal
-        navClient.classList.remove('hidden');
-        kpiRibbon.classList.add('hidden');
+        setElemVisible(navClient, true);
+        setElemVisible(kpiRibbon, false);
         switchView('client-portal');
 
       } else if (role === 'Supplier') {
         // Show ONLY: Vendor Supply Portal
-        navVendor.classList.remove('hidden');
-        kpiRibbon.classList.add('hidden');
+        setElemVisible(navVendor, true);
+        setElemVisible(kpiRibbon, false);
         switchView('vendor-portal');
       }
     }
@@ -2919,9 +2946,9 @@
       const tasks = [];
 
       if (role === 'Store Administrator') {
-        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory(), loadClientPortal(), loadVendorPortal());
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadLogs(), loadPosHistory(), loadStaffList(), loadSqcAnalytics(), loadCustomersDirectory(), loadVendorsDirectory(), loadClientPortal(), loadVendorPortal(), loadPendingDispatches());
       } else if (role === 'Inventory Manager') {
-        tasks.push(loadInventory(), loadStats(), loadBugs(), loadVendorsDirectory(), loadVendorPortal());
+        tasks.push(loadInventory(), loadStats(), loadBugs(), loadVendorsDirectory(), loadVendorPortal(), loadPendingDispatches());
       } else if (role === 'Billing Cashier') {
         tasks.push(loadInventory(), loadStats(), loadPosHistory(), loadCustomersDirectory());
       } else if (role === 'TQM Auditor') {
@@ -3461,8 +3488,106 @@
     }
 
     // =========================================================================
-    // GOODS RECEIPT NOTE (GRN) INWARDING
+    // GOODS RECEIPT NOTE (GRN) INWARDING & PENDING DISPATCH VERIFICATION
     // =========================================================================
+    async function loadPendingDispatches() {
+      if (!currentUser || !['Store Administrator', 'Inventory Manager'].includes(currentUser.role)) return;
+      try {
+        const res = await fetch('/api/inventory/dispatches/pending');
+        const data = await res.json();
+        if (!data.success) return;
+
+        const dispatches = data.dispatches || [];
+        const headerBadge = document.getElementById('badge-grn-pending');
+        const modalPill = document.getElementById('grn-pending-count-pill');
+        const listEl = document.getElementById('grn-pending-dispatches-list');
+
+        if (headerBadge) {
+          headerBadge.textContent = dispatches.length;
+          headerBadge.classList.toggle('hidden', dispatches.length === 0);
+        }
+        if (modalPill) {
+          modalPill.textContent = dispatches.length;
+        }
+        if (!listEl) return;
+
+        if (dispatches.length === 0) {
+          listEl.innerHTML = `<p class="text-[11px] text-slate-500 py-2 text-center">No pending vendor dispatches awaiting verification.</p>`;
+          return;
+        }
+
+        listEl.innerHTML = '';
+        dispatches.forEach(d => {
+          const card = document.createElement('div');
+          card.className = 'p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800/70 flex flex-wrap items-center justify-between gap-2 shadow-2xs';
+          card.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center space-x-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 font-mono font-bold text-[10px]">${d.sku_code}</span>
+                <span class="font-bold text-slate-900 dark:text-white truncate">${d.item_name}</span>
+                <span class="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-mono font-bold text-[10px]">+${d.dispatched_qty} units</span>
+              </div>
+              <div class="text-[10px] text-slate-500 mt-1">
+                Vendor: <strong>${d.vendor_name}</strong> • Cost: ₹${Number(d.unit_cost || 0).toFixed(2)} • ${d.created_at}
+              </div>
+            </div>
+            <div class="flex items-center space-x-1.5 shrink-0">
+              <button type="button" onclick="verifyVendorDispatch(${d.id})"
+                class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition shadow-xs">
+                Verify & Receive GRN
+              </button>
+              <button type="button" onclick="rejectVendorDispatch(${d.id})"
+                class="px-2 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold transition">
+                Reject
+              </button>
+            </div>
+          `;
+          listEl.appendChild(card);
+        });
+      } catch (e) {
+        console.error('Failed to load pending dispatches:', e);
+      }
+    }
+
+    async function verifyVendorDispatch(dispatchId) {
+      try {
+        const res = await fetch(`/api/inventory/dispatches/${dispatchId}/verify`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(data.message, 'success');
+          await Promise.all([loadPendingDispatches(), refreshAll()]);
+          if (data.sku) flashMergedRow(data.sku);
+        } else {
+          showToast(data.message || 'Verification failed', 'error');
+        }
+      } catch (e) {
+        showToast('Failed to verify vendor dispatch GRN', 'error');
+      }
+    }
+
+    async function rejectVendorDispatch(dispatchId) {
+      try {
+        const res = await fetch(`/api/inventory/dispatches/${dispatchId}/reject`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(data.message, 'info');
+          await Promise.all([loadPendingDispatches(), refreshAll()]);
+        } else {
+          showToast(data.message || 'Rejection failed', 'error');
+        }
+      } catch (e) {
+        showToast('Failed to reject dispatch', 'error');
+      }
+    }
+
     async function handleInwardGRN(e) {
       e.preventDefault();
       const sku = document.getElementById('grn-sku').value;
@@ -4613,9 +4738,15 @@
             alertBody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No items linked to your vendor account yet.</td></tr>`;
           } else {
             rows.forEach(item => {
-              const isDispatched = dispatchedSkusSession.has(item.sku.toUpperCase());
+              const hasPendingDb = Boolean(item.pending_dispatch);
+              if (hasPendingDb) {
+                dispatchedSkusSession.add(item.sku.toUpperCase());
+              } else {
+                dispatchedSkusSession.delete(item.sku.toUpperCase());
+              }
+              const isDispatched = hasPendingDb;
               const badge = isDispatched
-                ? `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200" title="Dispatch notice sent — pending Inventory Manager GRN verification">Dispatch Notice Sent</span>`
+                ? `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200" title="Dispatch notice sent — awaiting Inventory Manager GRN verification">Dispatch Notice Sent (Awaiting Store GRN)</span>`
                 : (item.quantity === 0
                   ? `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200" title="Status indicator — stock below reorder threshold">Out of Stock</span>`
                   : (item.needs_replenishment
@@ -4676,9 +4807,9 @@
     function renderVendorSupplyStatusBadge(it) {
       const statusEl = document.getElementById('vs-status');
       if (!statusEl) return;
-      const isDispatched = dispatchedSkusSession.has(it.sku.toUpperCase());
+      const isDispatched = Boolean(it.pending_dispatch) || dispatchedSkusSession.has(it.sku.toUpperCase());
       if (isDispatched) {
-        statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-cyan-50 text-cyan-700 border border-cyan-200" title="Dispatch notice sent — pending Inventory Manager GRN verification">Dispatch Notice Sent</span>`;
+        statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-cyan-50 text-cyan-700 border border-cyan-200" title="Dispatch notice sent — awaiting Inventory Manager GRN verification">Dispatch Notice Sent (Awaiting Store GRN)</span>`;
       } else if (it.quantity === 0) {
         statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200" title="Status indicator — stock below reorder threshold">Out of Stock</span>`;
       } else if (it.needs_replenishment) {
@@ -4696,13 +4827,15 @@
 
       const isSupplier = currentUser && currentUser.role === 'Supplier';
       const qty = Number(it.shortage_qty || 0);
-      if (isSupplier && qty > 0) {
+      const isPending = Boolean(it.pending_dispatch) || dispatchedSkusSession.has(it.sku.toUpperCase());
+      if (isSupplier && (qty > 0 || isPending)) {
         btn.classList.remove('hidden');
         info.classList.add('hidden');
-        if (dispatchedSkusSession.has(it.sku.toUpperCase())) {
+        if (isPending) {
+          const pendQty = it.pending_dispatch ? it.pending_dispatch.dispatched_qty : qty;
           btn.disabled = true;
           btn.className = 'px-4 py-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 text-xs font-bold cursor-not-allowed flex items-center space-x-1.5';
-          lbl.textContent = `Dispatch Notice Sent (+${qty} Units)`;
+          lbl.textContent = `Dispatch Already Pending (+${pendQty} Units)`;
         } else {
           btn.disabled = false;
           btn.className = 'px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-sm shadow-teal-600/20 flex items-center space-x-1.5';
@@ -4728,6 +4861,11 @@
           return;
         }
         const it = data.item;
+        if (it.pending_dispatch) {
+          dispatchedSkusSession.add(it.sku.toUpperCase());
+        } else {
+          dispatchedSkusSession.delete(it.sku.toUpperCase());
+        }
         selectedVendorSupplyItem = it;
         const sh = data.supply_history || {};
         document.getElementById('vs-sku').textContent = it.sku;
@@ -4776,9 +4914,17 @@
         const data = await res.json();
         if (data.success) {
           dispatchedSkusSession.add(sku.toUpperCase());
+          selectedVendorSupplyItem.pending_dispatch = data.dispatch_notice || { dispatched_qty: qty, status: 'Pending' };
           renderVendorSupplyStatusBadge(selectedVendorSupplyItem);
           syncVendorDispatchFooterButton(selectedVendorSupplyItem);
           showToast(data.message, 'success');
+          await loadVendorPortal();
+        } else if (res.status === 409 && data.already_pending) {
+          dispatchedSkusSession.add(sku.toUpperCase());
+          selectedVendorSupplyItem.pending_dispatch = data.pending_dispatch || { dispatched_qty: qty, status: 'Pending' };
+          renderVendorSupplyStatusBadge(selectedVendorSupplyItem);
+          syncVendorDispatchFooterButton(selectedVendorSupplyItem);
+          showToast(data.message, 'warning');
           await loadVendorPortal();
         } else {
           showToast(data.message || 'Dispatch notice blocked', 'error');
@@ -4876,6 +5022,8 @@
       if (id === 'addModal') {
         populateVerifiedCategorySelects('add');
         clearAddItemForm();
+      } else if (id === 'grnModal') {
+        loadPendingDispatches();
       }
       document.getElementById(id).classList.remove('hidden');
       lucide.createIcons();
