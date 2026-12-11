@@ -1371,15 +1371,38 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Item Name (min 2 chars):</label>
-          <input type="text" id="add-name" oninput="checkNameLive()" placeholder="e.g. Wireless Ergonomic Mouse" required 
+          <input type="text" id="add-name" oninput="onAddNameInput()" placeholder="e.g. Wireless Ergonomic Mouse" required 
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
           <div id="name-feedback" class="hidden text-[10px] text-amber-600 mt-1 font-mono font-semibold"></div>
         </div>
 
+        <div id="add-merge-lock-banner" class="hidden p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 font-medium flex items-start space-x-2">
+          <i data-lucide="lock" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>
+          <span>Existing item detected — Category & Unit Price are locked to preserve catalog integrity. Use Edit Item (Pencil Icon) to update pricing or category.</span>
+        </div>
+
         <div>
-          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Category:</label>
-          <input type="text" id="add-cat" placeholder="e.g. Peripherals, Display, Electronics" required 
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Category (Standardized):</label>
+          <select id="add-cat" onchange="handleCategorySelectChange('add')" required
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+            <option value="">-- Select Verified Category --</option>
+            <optgroup label="Verified Standard Categories">
+              <option value="Electronics">Electronics</option>
+              <option value="Peripherals">Peripherals</option>
+              <option value="Accessories">Accessories</option>
+              <option value="Networking">Networking</option>
+              <option value="Audio">Audio</option>
+              <option value="Storage">Storage</option>
+              <option value="Display">Display</option>
+              <option value="Office Supplies">Office Supplies</option>
+              <option value="General">General</option>
+            </optgroup>
+            <optgroup id="add-cat-store-group" label="Existing Store Categories"></optgroup>
+            <option value="__custom__">+ Custom Verified Category...</option>
+          </select>
+          <input type="text" id="add-cat-custom" oninput="checkCategoryLive('add')" placeholder="Enter meaningful category (min 3 letters, e.g. Hardware)"
+            class="hidden mt-2 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+          <div id="add-cat-feedback" class="hidden text-[10px] mt-1 font-mono font-semibold"></div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -1411,7 +1434,7 @@
 
         <div class="pt-2 flex items-center justify-end space-x-2">
           <button type="button" onclick="closeModal('addModal')" class="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium">Cancel</button>
-          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm shadow-emerald-600/30">Verify & Add Item</button>
+          <button type="submit" id="add-submit-btn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm shadow-emerald-600/30">Verify & Add Item</button>
         </div>
       </form>
     </div>
@@ -1449,10 +1472,10 @@
         </div>
       </div>
 
-      <label class="flex items-start space-x-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-        <input type="checkbox" id="merge-update-pricing" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
-        <span id="merge-pricing-label">Also update Unit Price & Reorder Limit to the new values</span>
-      </label>
+      <div class="flex items-start space-x-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+        <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+        <span id="merge-pricing-label">Catalog Protection Active: Existing Category, Unit Price & Reorder Limit stay locked. Only stock quantity will be merged.</span>
+      </div>
 
       <div class="flex items-center justify-end space-x-2 pt-1">
         <button type="button" onclick="cancelStockMerge()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium">Cancel</button>
@@ -1484,19 +1507,37 @@
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Category:</label>
-          <input type="text" id="edit-cat" required 
+          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Category (Standardized):</label>
+          <select id="edit-cat" onchange="handleCategorySelectChange('edit')" required
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+            <option value="">-- Select Verified Category --</option>
+            <optgroup label="Verified Standard Categories">
+              <option value="Electronics">Electronics</option>
+              <option value="Peripherals">Peripherals</option>
+              <option value="Accessories">Accessories</option>
+              <option value="Networking">Networking</option>
+              <option value="Audio">Audio</option>
+              <option value="Storage">Storage</option>
+              <option value="Display">Display</option>
+              <option value="Office Supplies">Office Supplies</option>
+              <option value="General">General</option>
+            </optgroup>
+            <optgroup id="edit-cat-store-group" label="Existing Store Categories"></optgroup>
+            <option value="__custom__">+ Custom Verified Category...</option>
+          </select>
+          <input type="text" id="edit-cat-custom" oninput="checkCategoryLive('edit')" placeholder="Enter meaningful category (min 3 letters)"
+            class="hidden mt-2 w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+          <div id="edit-cat-feedback" class="hidden text-[10px] mt-1 font-mono font-semibold"></div>
         </div>
         <div class="grid grid-cols-3 gap-3">
           <div>
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Stock Level (≥ 0):</label>
-            <input type="number" id="edit-qty" oninput="updateEditStockPreview()" required 
+            <input type="number" id="edit-qty" oninput="updateEditImpactPreview()" required 
               class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white font-mono font-bold focus:outline-none focus:border-emerald-500">
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Unit Price ₹ (> 0):</label>
-            <input type="number" step="0.01" min="0.01" id="edit-price" required 
+            <input type="number" step="0.01" id="edit-price" oninput="updateEditImpactPreview()" required 
               class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
           </div>
           <div>
@@ -1506,9 +1547,14 @@
           </div>
         </div>
 
-        <div id="edit-stock-preview" class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-600 dark:text-slate-300">
-          <span>Stock Preview: -</span>
-          <span class="font-bold">Net: 0</span>
+        <div class="space-y-1.5">
+          <div id="edit-stock-preview" class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-600 dark:text-slate-300">
+            <span>Stock Preview: -</span>
+            <span class="font-bold">Net: 0</span>
+          </div>
+          <div id="edit-price-preview" class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-600 dark:text-slate-300">
+            Valuation Impact: -
+          </div>
         </div>
 
         <div>
@@ -1993,6 +2039,8 @@
     let lastHighlightedSku = null;
     let pendingMergePayload = null;
     let editOriginalQty = 0;
+    let editOriginalPrice = 0;
+    let addNameAutoFilledBySku = false;
     let currentUser = null;
     let selectedDetailItem = null;
     let selectedClientProductSku = null;
@@ -2873,6 +2921,9 @@
       }
 
       await Promise.all(tasks);
+      if (typeof filterPosCatalog === 'function' && currentUser && ['Store Administrator', 'Billing Cashier'].includes(currentUser.role)) {
+        filterPosCatalog();
+      }
 
       if (icon) icon.classList.remove('animate-spin');
     }
@@ -3610,9 +3661,214 @@
     }
 
     // =========================================================================
-    // ADD & EDIT MODALS
+    // ADD & EDIT MODALS (POKA-YOKE FIELD-LOCK, CATEGORY STANDARDIZATION & PRICE AUDIT)
     // =========================================================================
+    const VERIFIED_STANDARD_CATEGORIES = [
+      'Electronics', 'Peripherals', 'Accessories', 'Networking',
+      'Audio', 'Storage', 'Display', 'Office Supplies', 'General'
+    ];
+
+    function populateVerifiedCategorySelects(prefix) {
+      const storeGroup = document.getElementById(`${prefix}-cat-store-group`);
+      if (!storeGroup) return;
+      storeGroup.innerHTML = '';
+      const stdLower = new Set(VERIFIED_STANDARD_CATEGORIES.map(c => c.toLowerCase()));
+      const seen = new Set();
+      inventoryData.forEach(item => {
+        const cat = String(item.category || '').trim();
+        if (!cat || stdLower.has(cat.toLowerCase()) || seen.has(cat.toLowerCase())) return;
+        seen.add(cat.toLowerCase());
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        storeGroup.appendChild(opt);
+      });
+    }
+
+    function setCategorySelectValue(prefix, value) {
+      populateVerifiedCategorySelects(prefix);
+      const sel = document.getElementById(`${prefix}-cat`);
+      const customInp = document.getElementById(`${prefix}-cat-custom`);
+      const fb = document.getElementById(`${prefix}-cat-feedback`);
+      if (!sel) return;
+
+      const target = String(value || '').trim();
+      if (!target) {
+        sel.value = '';
+        if (customInp) {
+          customInp.value = '';
+          customInp.classList.add('hidden');
+          customInp.required = false;
+        }
+        if (fb) fb.classList.add('hidden');
+        return;
+      }
+
+      const existingOpt = Array.from(sel.options).find(o => o.value.toLowerCase() === target.toLowerCase());
+      if (existingOpt) {
+        sel.value = existingOpt.value;
+        if (customInp) {
+          customInp.value = '';
+          customInp.classList.add('hidden');
+          customInp.required = false;
+        }
+      } else {
+        const storeGroup = document.getElementById(`${prefix}-cat-store-group`);
+        if (storeGroup) {
+          const opt = document.createElement('option');
+          opt.value = target;
+          opt.textContent = target;
+          storeGroup.appendChild(opt);
+          sel.value = target;
+          if (customInp) {
+            customInp.value = '';
+            customInp.classList.add('hidden');
+            customInp.required = false;
+          }
+        }
+      }
+      if (fb) fb.classList.add('hidden');
+    }
+
+    function handleCategorySelectChange(prefix) {
+      const sel = document.getElementById(`${prefix}-cat`);
+      const customInp = document.getElementById(`${prefix}-cat-custom`);
+      const fb = document.getElementById(`${prefix}-cat-feedback`);
+      if (!sel || !customInp) return;
+
+      if (sel.value === '__custom__') {
+        customInp.classList.remove('hidden');
+        customInp.required = true;
+        customInp.focus();
+        checkCategoryLive(prefix);
+      } else {
+        customInp.classList.add('hidden');
+        customInp.required = false;
+        customInp.value = '';
+        if (fb) {
+          if (sel.value) {
+            fb.textContent = `🟢 Verified Standard Category: ${sel.value}`;
+            fb.className = 'text-[10px] text-emerald-600 mt-1 font-mono font-semibold';
+            fb.classList.remove('hidden');
+          } else {
+            fb.classList.add('hidden');
+          }
+        }
+      }
+    }
+
+    function checkCategoryLive(prefix) {
+      const customInp = document.getElementById(`${prefix}-cat-custom`);
+      const fb = document.getElementById(`${prefix}-cat-feedback`);
+      if (!customInp || !fb) return;
+      const val = customInp.value.trim();
+      if (!val) {
+        fb.textContent = 'Enter a meaningful category name (min 3 alphabetic letters, e.g., Hardware)';
+        fb.className = 'text-[10px] text-slate-400 mt-1 font-mono';
+        fb.classList.remove('hidden');
+        return;
+      }
+      const alphaCount = (val.match(/[A-Za-z]/g) || []).length;
+      const hasVowels = /[aeiouyAEIOUY]/.test(val);
+      const validChars = /^[A-Za-z][A-Za-z0-9 &/\-]{2,49}$/.test(val);
+      if (!validChars || alphaCount < 3 || !hasVowels) {
+        fb.textContent = '🔴 Poka-Yoke: Category must be >= 3 letters & meaningful (gibberish blocked)';
+        fb.className = 'text-[10px] text-rose-600 mt-1 font-mono font-bold';
+        fb.classList.remove('hidden');
+      } else {
+        fb.textContent = `🟢 Valid category format: ${val}`;
+        fb.className = 'text-[10px] text-emerald-600 mt-1 font-mono font-semibold';
+        fb.classList.remove('hidden');
+      }
+    }
+
+    function getSelectedCategoryValue(prefix) {
+      const sel = document.getElementById(`${prefix}-cat`);
+      if (!sel) return '';
+      if (sel.value === '__custom__') {
+        return (document.getElementById(`${prefix}-cat-custom`)?.value || '').trim();
+      }
+      return sel.value;
+    }
+
+    function setAddMasterFieldsLock(lockedItem) {
+      const banner = document.getElementById('add-merge-lock-banner');
+      const catEl = document.getElementById('add-cat');
+      const catCustomEl = document.getElementById('add-cat-custom');
+      const priceEl = document.getElementById('add-price');
+      const reorderEl = document.getElementById('add-reorder');
+      const supplierEl = document.getElementById('add-supplier');
+      const submitBtn = document.getElementById('add-submit-btn');
+
+      const lockTargets = [catEl, catCustomEl, priceEl, reorderEl, supplierEl].filter(Boolean);
+      if (lockedItem) {
+        setCategorySelectValue('add', lockedItem.category);
+        if (priceEl) priceEl.value = lockedItem.unit_price;
+        if (reorderEl) reorderEl.value = lockedItem.reorder_level;
+        if (supplierEl) supplierEl.value = lockedItem.supplier_name || '';
+        lockTargets.forEach(el => {
+          el.disabled = true;
+          el.classList.add('opacity-75', 'cursor-not-allowed');
+        });
+        if (banner) banner.classList.remove('hidden');
+        if (submitBtn) submitBtn.textContent = 'Merge Stock into Existing Item';
+        lucide.createIcons();
+      } else {
+        lockTargets.forEach(el => {
+          el.disabled = false;
+          el.classList.remove('opacity-75', 'cursor-not-allowed');
+        });
+        if (banner) banner.classList.add('hidden');
+        if (submitBtn) submitBtn.textContent = 'Verify & Add Item';
+      }
+    }
+
+    function syncAddMergeLock(source) {
+      const skuEl = document.getElementById('add-sku');
+      const nameEl = document.getElementById('add-name');
+      const nf = document.getElementById('name-feedback');
+      if (!skuEl || !nameEl) return;
+
+      const skuVal = skuEl.value.trim();
+      const nameVal = nameEl.value.trim();
+
+      const skuMatch = skuVal
+        ? inventoryData.find(i => i.sku.trim().toUpperCase() === skuVal.toUpperCase())
+        : null;
+
+      if (source === 'sku') {
+        if (skuMatch && (!nameVal || addNameAutoFilledBySku)) {
+          nameEl.value = skuMatch.name;
+          addNameAutoFilledBySku = true;
+        } else if (!skuMatch && addNameAutoFilledBySku) {
+          nameEl.value = '';
+          addNameAutoFilledBySku = false;
+        }
+      } else if (source === 'name') {
+        if (!skuMatch || nameVal.toLowerCase() !== skuMatch.name.trim().toLowerCase()) {
+          addNameAutoFilledBySku = false;
+        }
+      }
+
+      const currentNameVal = nameEl.value.trim().toLowerCase();
+      const nameMatch = currentNameVal
+        ? inventoryData.find(i => i.name.trim().toLowerCase() === currentNameVal)
+        : null;
+
+      if (nameMatch) {
+        setAddMasterFieldsLock(nameMatch);
+        if (nf) {
+          nf.textContent = `⚡ Existing catalog item '${nameMatch.name}' (${nameMatch.sku}, Stock: ${nameMatch.quantity}) — submitting will merge stock.`;
+          nf.classList.remove('hidden');
+        }
+      } else {
+        setAddMasterFieldsLock(null);
+        if (nf) nf.classList.add('hidden');
+      }
+    }
+
     function checkSkuLive() {
+      syncAddMergeLock('sku');
       const v = document.getElementById('add-sku').value.trim();
       const fb = document.getElementById('sku-feedback');
       const regex = /^SKU-[A-Z0-9]{3,8}$/;
@@ -3621,8 +3877,12 @@
         fb.className = "text-[10px] text-slate-400 mt-1 font-mono";
       } else if (regex.test(v)) {
         const existingSku = inventoryData.find(i => i.sku.toUpperCase() === v.toUpperCase());
-        if (existingSku) {
+        const curName = (document.getElementById('add-name')?.value || '').trim().toLowerCase();
+        if (existingSku && curName !== existingSku.name.trim().toLowerCase()) {
           fb.textContent = `⚠️ SKU '${existingSku.sku}' is assigned to '${existingSku.name}'`;
+          fb.className = "text-[10px] text-amber-600 mt-1 font-mono font-bold";
+        } else if (existingSku) {
+          fb.textContent = `🔒 Matched existing SKU '${existingSku.sku}' — ready for safe stock merge`;
           fb.className = "text-[10px] text-amber-600 mt-1 font-mono font-bold";
         } else {
           fb.textContent = "🟢 Poka-Yoke Verified: Valid SKU pattern";
@@ -3634,31 +3894,25 @@
       }
     }
 
+    function onAddNameInput() {
+      checkNameLive();
+      checkSkuLive();
+    }
+
     function checkNameLive() {
-      const nameVal = (document.getElementById('add-name')?.value || '').trim().toLowerCase();
-      const nf = document.getElementById('name-feedback');
-      if (!nf) return;
-      if (!nameVal) {
-        nf.classList.add('hidden');
-        return;
-      }
-      const match = inventoryData.find(i => i.name.trim().toLowerCase() === nameVal);
-      if (match) {
-        nf.textContent = `⚡ Existing catalog item '${match.name}' (${match.sku}, Stock: ${match.quantity}) — submitting will merge stock.`;
-        nf.classList.remove('hidden');
-      } else {
-        nf.classList.add('hidden');
-      }
+      syncAddMergeLock('name');
     }
 
     function clearAddItemForm() {
+      addNameAutoFilledBySku = false;
       document.getElementById('add-sku').value = '';
       document.getElementById('add-name').value = '';
-      document.getElementById('add-cat').value = '';
+      setCategorySelectValue('add', '');
       document.getElementById('add-qty').value = '';
       document.getElementById('add-price').value = '';
       document.getElementById('add-reorder').value = '5';
       if (document.getElementById('add-supplier')) document.getElementById('add-supplier').value = '';
+      setAddMasterFieldsLock(null);
       const nf = document.getElementById('name-feedback');
       if (nf) nf.classList.add('hidden');
       checkSkuLive();
@@ -3678,12 +3932,13 @@
       const payload = {
         sku: document.getElementById('add-sku').value,
         name: document.getElementById('add-name').value,
-        category: document.getElementById('add-cat').value,
+        category: getSelectedCategoryValue('add'),
         quantity: document.getElementById('add-qty').value,
         unit_price: document.getElementById('add-price').value,
         reorder_level: document.getElementById('add-reorder').value,
         supplier_name: (document.getElementById('add-supplier')?.value || '').trim(),
         confirm_merge: false,
+        update_pricing: false,
         user_id: currentUser ? currentUser.id : null
       };
 
@@ -3702,10 +3957,8 @@
           document.getElementById('merge-existing-qty').textContent = ex.quantity;
           document.getElementById('merge-added-qty').textContent = `+${ex.added_qty}`;
           document.getElementById('merge-new-qty').textContent = ex.new_qty;
-          const chk = document.getElementById('merge-update-pricing');
-          if (chk) chk.checked = false;
           document.getElementById('merge-pricing-label').textContent =
-            `Also update Unit Price (₹${ex.unit_price.toFixed(2)} → ₹${Number(ex.requested_price).toFixed(2)}) and Reorder Limit (${ex.reorder_level} → ${ex.requested_reorder})`;
+            `Catalog Protection Active: Existing Category ('${ex.category}'), Unit Price (₹${Number(ex.unit_price).toFixed(2)}) & Reorder Limit (${ex.reorder_level}) stay locked.`;
           openModal('mergeConfirmModal');
           lucide.createIcons();
           return;
@@ -3733,11 +3986,10 @@
 
     async function confirmStockMerge() {
       if (!pendingMergePayload) return;
-      const updatePricing = Boolean(document.getElementById('merge-update-pricing')?.checked);
       const mergePayload = {
         ...pendingMergePayload,
         confirm_merge: true,
-        update_pricing: updatePricing
+        update_pricing: false
       };
       pendingMergePayload = null;
 
@@ -3769,43 +4021,70 @@
       const item = inventoryData.find(i => i.sku === sku);
       if (!item) return;
       editOriginalQty = Number(item.quantity) || 0;
+      editOriginalPrice = Number(item.unit_price) || 0;
       document.getElementById('edit-sku').value = item.sku;
       document.getElementById('edit-sku-badge').textContent = `Target SKU: ${item.sku}`;
       document.getElementById('edit-name').value = item.name;
-      document.getElementById('edit-cat').value = item.category;
+      setCategorySelectValue('edit', item.category);
       document.getElementById('edit-qty').value = editOriginalQty;
-      document.getElementById('edit-price').value = item.unit_price;
+      document.getElementById('edit-price').value = editOriginalPrice;
       document.getElementById('edit-reorder').value = item.reorder_level;
       if (document.getElementById('edit-supplier')) {
         document.getElementById('edit-supplier').value = item.supplier_name || '';
       }
-      updateEditStockPreview();
+      updateEditImpactPreview();
       openModal('editModal');
     }
 
     function updateEditStockPreview() {
+      updateEditImpactPreview();
+    }
+
+    function updateEditImpactPreview() {
       const previewEl = document.getElementById('edit-stock-preview');
+      const pricePreviewEl = document.getElementById('edit-price-preview');
       const qtyInput = document.getElementById('edit-qty');
+      const priceInput = document.getElementById('edit-price');
       if (!previewEl || !qtyInput) return;
 
-      const raw = qtyInput.value;
-      if (raw === '' || isNaN(Number(raw))) {
+      const rawQty = qtyInput.value;
+      let nextQty = editOriginalQty;
+      if (rawQty === '' || isNaN(Number(rawQty))) {
         previewEl.className = 'p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-500';
         previewEl.innerHTML = `<span>Previous Stock: ${editOriginalQty} → New Stock: -</span><span class="font-bold">Enter valid integer</span>`;
-        return;
+      } else {
+        nextQty = parseInt(rawQty, 10);
+        const net = nextQty - editOriginalQty;
+        const netStr = net > 0 ? `+${net}` : `${net}`;
+        if (nextQty < 0) {
+          previewEl.className = 'p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-mono flex items-center justify-between text-rose-700 dark:text-rose-300';
+          previewEl.innerHTML = `<span>⚠️ Insufficient stock: cannot reduce below 0</span><span class="font-bold">${editOriginalQty} → ${nextQty} (${netStr})</span>`;
+        } else {
+          const badgeColor = net > 0 ? 'text-emerald-600 dark:text-emerald-400' : (net < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500');
+          previewEl.className = 'p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-700 dark:text-slate-300';
+          previewEl.innerHTML = `<span>Previous Stock: <strong>${editOriginalQty}</strong> → New Stock: <strong>${nextQty}</strong></span><span class="font-bold ${badgeColor}">Net Change: ${netStr} units</span>`;
+        }
       }
 
-      const nextQty = parseInt(raw, 10);
-      const net = nextQty - editOriginalQty;
-      const netStr = net > 0 ? `+${net}` : `${net}`;
+      if (!pricePreviewEl || !priceInput) return;
+      const rawPrice = priceInput.value.trim();
+      const parsedPrice = Number(rawPrice);
+      const oldTotal = editOriginalQty * editOriginalPrice;
+      const decMatch = rawPrice.includes('.') ? rawPrice.split('.')[1] : '';
 
-      if (nextQty < 0) {
-        previewEl.className = 'p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-mono flex items-center justify-between text-rose-700 dark:text-rose-300';
-        previewEl.innerHTML = `<span>⚠️ Insufficient stock: cannot reduce below 0</span><span class="font-bold">${editOriginalQty} → ${nextQty} (${netStr})</span>`;
+      if (!rawPrice || isNaN(parsedPrice) || parsedPrice <= 0) {
+        pricePreviewEl.className = 'p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-mono text-rose-700 dark:text-rose-300';
+        pricePreviewEl.textContent = '⚠️ Poka-Yoke Boundary: Unit Price must be strictly greater than ₹0.00';
+      } else if (decMatch.length > 2) {
+        pricePreviewEl.className = 'p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-mono text-rose-700 dark:text-rose-300';
+        pricePreviewEl.textContent = '⚠️ Poka-Yoke Boundary: Unit Price supports at most 2 decimal places';
       } else {
-        const badgeColor = net > 0 ? 'text-emerald-600 dark:text-emerald-400' : (net < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500');
-        previewEl.className = 'p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-700 dark:text-slate-300';
-        previewEl.innerHTML = `<span>Previous Stock: <strong>${editOriginalQty}</strong> → New Stock: <strong>${nextQty}</strong></span><span class="font-bold ${badgeColor}">Net Change: ${netStr} units</span>`;
+        const newTotal = Math.max(0, nextQty) * parsedPrice;
+        const priceChanged = Math.abs(parsedPrice - editOriginalPrice) > 0.001;
+        pricePreviewEl.className = priceChanged
+          ? 'p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-[11px] font-mono text-emerald-800 dark:text-emerald-300'
+          : 'p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-600 dark:text-slate-300';
+        pricePreviewEl.innerHTML = `Old Price: <strong>₹${editOriginalPrice.toFixed(2)}</strong> → New Price: <strong>₹${parsedPrice.toFixed(2)}</strong> <span class="block text-[10px] mt-0.5">Total Asset Value: ₹${oldTotal.toFixed(2)} → ₹${newTotal.toFixed(2)}</span>`;
       }
     }
 
@@ -3814,7 +4093,7 @@
       const payload = {
         sku: document.getElementById('edit-sku').value,
         name: document.getElementById('edit-name').value,
-        category: document.getElementById('edit-cat').value,
+        category: getSelectedCategoryValue('edit'),
         quantity: document.getElementById('edit-qty').value,
         unit_price: document.getElementById('edit-price').value,
         reorder_level: document.getElementById('edit-reorder').value,
@@ -4504,7 +4783,14 @@
     }
 
     // Modal Helpers
-    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function openModal(id) {
+      if (id === 'addModal') {
+        populateVerifiedCategorySelects('add');
+        clearAddItemForm();
+      }
+      document.getElementById(id).classList.remove('hidden');
+      lucide.createIcons();
+    }
     function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
     // Toast Notifications

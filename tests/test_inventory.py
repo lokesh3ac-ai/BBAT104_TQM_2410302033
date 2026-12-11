@@ -90,11 +90,11 @@ class TestInventoryQualityControls(unittest.TestCase):
         self.assertEqual(items[0][5], 3499.0)
         self.assertEqual(items[0][6], 5)
 
-    # Test 8: Confirmation gate (confirm_merge=False) & explicit pricing update (update_pricing=True)
-    def test_duplicate_name_confirmation_gate_and_explicit_pricing_update(self):
+    # Test 8: Confirmation gate (confirm_merge=False) & strict no-overwrite protection during merge
+    def test_duplicate_name_confirmation_gate_and_strict_no_overwrite(self):
         inv_logic.add_item("SKU-2002", "USB-C Dock", "Accessories", "5", "1500.0", "3")
         res_gate = inv_logic.add_or_merge_item(
-            "SKU-2002", "usb-c dock", "Accessories", "5", "1750.0", "4", confirm_merge=False
+            "SKU-2002", "usb-c dock", "Display", "5", "1750.0", "4", confirm_merge=False
         )
         self.assertFalse(res_gate["success"])
         self.assertTrue(res_gate["requires_confirmation"])
@@ -103,7 +103,7 @@ class TestInventoryQualityControls(unittest.TestCase):
         res_merge = inv_logic.add_or_merge_item(
             "SKU-2002",
             "usb-c dock",
-            "Accessories",
+            "Display",
             "5",
             "1750.0",
             "4",
@@ -114,9 +114,11 @@ class TestInventoryQualityControls(unittest.TestCase):
         self.assertTrue(res_merge["merged"])
         items = inv_logic.get_all_items()
         self.assertEqual(len(items), 1)
+        # Stock incremented cleanly while category, unit_price, and reorder remain strictly locked
+        self.assertEqual(items[0][3], "Accessories")
         self.assertEqual(items[0][4], 10)
-        self.assertEqual(items[0][5], 1750.0)
-        self.assertEqual(items[0][6], 4)
+        self.assertEqual(items[0][5], 1500.0)
+        self.assertEqual(items[0][6], 3)
 
     # Test 9: Consistent SKU ascending order
     def test_ordered_by_sku_ascending(self):
@@ -171,6 +173,35 @@ class TestInventoryQualityControls(unittest.TestCase):
         self.assertIn("Insufficient stock: cannot reduce below 0", msg_neg)
         item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4002"][0]
         self.assertEqual(item[4], 75)
+
+    # Test 12: Standardized category validation blocks gibberish & symbols
+    def test_category_standardization_rejects_gibberish(self):
+        for bad_cat in ("hjgf", "asdf", "@@@", "ab", "1234", "xxxx"):
+            with self.assertRaises(ValueError):
+                inv_logic.validate_item_data("SKU-5001", "Valid Product", bad_cat, "5", "100")
+
+        self.assertEqual(inv_logic.validate_category("electronics"), "Electronics")
+        self.assertEqual(inv_logic.validate_category("Office Supplies"), "Office Supplies")
+
+    # Test 13: Price decimal precision check and Edit Item price/category audit
+    def test_price_precision_and_edit_price_audit(self):
+        with self.assertRaises(ValueError):
+            inv_logic.validate_item_data("SKU-5002", "Precision Item", "Electronics", "5", "99.999")
+
+        inv_logic.add_item("SKU-5003", "Audit Cable", "Accessories", "10", "250.00", "3")
+        ok_bad_p, msg_bad_p = inv_logic.update_item_details(
+            "SKU-5003", "Audit Cable", "Accessories", "250.125", "3", actor_username="auditor_mgr"
+        )
+        self.assertFalse(ok_bad_p)
+        self.assertIn("2 decimal places", msg_bad_p)
+
+        ok_edit, _ = inv_logic.update_item_details(
+            "SKU-5003", "Audit Cable", "Networking", "325.50", "3", actor_username="mgr_user"
+        )
+        self.assertTrue(ok_edit)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-5003"][0]
+        self.assertEqual(item[3], "Networking")
+        self.assertEqual(item[5], 325.50)
 
 
 if __name__ == "__main__":

@@ -472,3 +472,107 @@
 2026-12-11 21:17:48,710 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/inventory/add
 2026-12-11 21:17:48,716 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/pos/checkout
 2026-12-11 21:17:48,722 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from GET /api/staff
+2026-12-11 21:39:17,902 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).
+2026-12-11 21:39:31,681 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).
+2026-12-11 21:39:35,970 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).
+2026-12-11 21:39:40,098 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).
+2026-12-11 21:39:44,505 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).
+2026-12-11 21:39:46,689 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).
+2026-12-11 21:53:08,362 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Keyboard' (SKU-101) by 'System': qty=10, price=₹450.00.
+2026-12-11 21:53:08,381 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Bulk Test Unit' (SKU-4001) by 'System': qty=10, price=₹50.00.
+2026-12-11 21:53:08,390 [INFO] Module:InventoryApp - [StockUpdate] User 'tester' updated SKU 'SKU-4001' (Bulk Test Unit) [add]: old=10, new=50, delta=+40.
+2026-12-11 21:53:08,404 [INFO] Module:InventoryApp - [StockUpdate] User 'tester' updated SKU 'SKU-4001' (Bulk Test Unit) [deduct]: old=50, new=30, delta=-20.
+2026-12-11 21:53:08,415 [INFO] Module:InventoryApp - [StockUpdate] User 'tester' updated SKU 'SKU-4001' (Bulk Test Unit) [set]: old=30, new=120, delta=+90.
+2026-12-11 21:53:08,427 [ERROR] Module:InventoryApp Line:21 - [StockControl] Insufficient stock: cannot reduce below 0 for 'SKU-4001' (Available: 120, Requested change: -150).
+2026-12-11 21:53:08,461 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Direct Edit Unit' (SKU-4002) by 'System': qty=15, price=₹20.00.
+2026-12-11 21:53:08,469 [INFO] Module:InventoryApp - [PriceAudit] User: 'tester' | SKU: 'SKU-4002' | Old Price: ₹20.00 -> New Price: ₹25.00 | Asset Valuation: ₹300.00 -> ₹1875.00 | Timestamp: 2026-12-11 21:53:08
+2026-12-11 21:53:08,470 [INFO] Module:InventoryApp - [BulkStockEdit] User 'tester' edited SKU 'SKU-4002' (Direct Edit Unit Updated) stock via Edit Modal: old=15, new=75, delta=+60.
+2026-12-11 21:53:08,478 [ERROR] Module:InventoryApp Line:21 - [Validation] Insufficient stock: cannot reduce below 0 (Requested stock: -5).
+2026-12-11 21:53:08,507 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Mechanical RGB Keyboard' (SKU-2001) by 'System': qty=10, price=₹3499.00.
+2026-12-11 21:53:08,520 [INFO] Module:InventoryApp - [StockMerge] Merged +6 units into 'Mechanical RGB Keyboard' (SKU-2001) by 'System': stock 10 -> 16 (category='Peripherals', price=₹3499.00 preserved).
+2026-12-11 21:53:08,555 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'USB-C Dock' (SKU-2002) by 'System': qty=5, price=₹1500.00.
+2026-12-11 21:53:08,582 [INFO] Module:InventoryApp - [StockMerge] Merged +5 units into 'USB-C Dock' (SKU-2002) by 'System': stock 5 -> 10 (category='Accessories', price=₹1500.00 preserved).
+2026-12-11 21:53:08,612 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Webcam' (SKU-105) by 'System': qty=2, price=₹1200.00.
+2026-12-11 21:53:08,619 [ERROR] Module:InventoryApp Line:21 - [InventoryLogic] Duplicate SKU Code detected: SKU 'SKU-105' already exists for item 'Webcam'.
+2026-12-11 21:53:08,667 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Item Ten' (SKU-3010) by 'System': qty=1, price=₹100.00.
+2026-12-11 21:53:08,676 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Item Two' (SKU-3002) by 'System': qty=1, price=₹100.00.
+2026-12-11 21:53:08,687 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Item Five' (SKU-3005) by 'System': qty=1, price=₹100.00.
+2026-12-11 21:53:08,707 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Audit Cable' (SKU-5003) by 'System': qty=10, price=₹250.00.
+2026-12-11 21:53:08,712 [ERROR] Module:InventoryApp Line:21 - [Validation] Unit price can have at most 2 decimal places (Poka-Yoke boundary violation).
+2026-12-11 21:53:08,725 [INFO] Module:InventoryApp - [PriceAudit] User: 'mgr_user' | SKU: 'SKU-5003' | Old Price: ₹250.00 -> New Price: ₹325.50 | Asset Valuation: ₹2500.00 -> ₹3255.00 | Timestamp: 2026-12-11 21:53:08
+2026-12-11 21:53:08,726 [INFO] Module:InventoryApp - [CategoryAudit] User: 'mgr_user' | SKU: 'SKU-5003' | Old Category: 'Accessories' -> New Category: 'Networking' | Timestamp: 2026-12-11 21:53:08
+2026-12-11 21:53:08,751 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Cable' (SKU-106) by 'System': qty=5, price=₹150.00.
+2026-12-11 21:53:08,757 [ERROR] Module:InventoryApp Line:21 - [StockControl] Insufficient stock: cannot reduce below 0 for 'SKU-106' (Available: 5, Requested change: -10).
+2026-12-11 21:53:10,613 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Isolated Item' (SKU-ISO01) by 'iso_720b': qty=10, price=₹100.00.
+2026-12-11 21:53:14,129 [INFO] Module:InventoryApp - [StockMerge] Merged +4 units into 'Mechanical RGB Keyboard' (SKU-1002) by 'mega3ac': stock 24 -> 28 (category='Peripherals', price=₹3499.00 preserved).
+2026-12-11 21:53:14,165 [ERROR] Module:InventoryApp Line:21 - [InventoryLogic] Duplicate SKU Code detected: SKU 'SKU-1002' already exists for item 'Mechanical RGB Keyboard'.
+2026-12-11 21:53:15,974 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: B2B Customer 'client1' attempted to view foreign invoice INV-20261211-89507
+2026-12-11 21:53:15,989 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/inventory
+2026-12-11 21:53:16,000 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/stats
+2026-12-11 21:53:16,018 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/bugs
+2026-12-11 21:53:16,030 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/logs
+2026-12-11 21:53:16,039 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/inventory/grn/history
+2026-12-11 21:53:16,050 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from POST /api/inventory/stock
+2026-12-11 21:53:17,486 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from POST /api/inventory/add
+2026-12-11 21:53:17,499 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from DELETE /api/inventory/delete/SKU-1002
+2026-12-11 21:53:17,510 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from POST /api/inventory/stock
+2026-12-11 21:53:17,524 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/bugs
+2026-12-11 21:53:17,540 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/logs
+2026-12-11 21:53:17,556 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/analytics/sqc
+2026-12-11 21:53:20,134 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Bulk Sync Item SKU-BK6B1DF' (SKU-BK6B1DF) by 'mega3ac': qty=10, price=₹100.00.
+2026-12-11 21:53:20,144 [INFO] Module:InventoryApp - [StockUpdate] User 'manager1' updated SKU 'SKU-BK6B1DF' (Bulk Sync Item SKU-BK6B1DF) [add]: old=10, new=50, delta=+40.
+2026-12-11 21:53:20,153 [INFO] Module:InventoryApp - [StockUpdate] User 'manager1' updated SKU 'SKU-BK6B1DF' (Bulk Sync Item SKU-BK6B1DF) [deduct]: old=50, new=35, delta=-15.
+2026-12-11 21:53:20,164 [INFO] Module:InventoryApp - [StockUpdate] User 'manager1' updated SKU 'SKU-BK6B1DF' (Bulk Sync Item SKU-BK6B1DF) [set]: old=35, new=60, delta=+25.
+2026-12-11 21:53:20,191 [INFO] Module:InventoryApp - [BulkStockEdit] User 'mega3ac' edited SKU 'SKU-BK6B1DF' (Bulk Sync Item SKU-BK6B1DF) stock via Edit Modal: old=60, new=85, delta=+25.
+2026-12-11 21:53:20,234 [ERROR] Module:InventoryApp Line:21 - [StockControl] Insufficient stock: cannot reduce below 0 for 'SKU-BK6B1DF' (Available: 85, Requested change: -500).
+2026-12-11 21:53:20,241 [ERROR] Module:InventoryApp Line:21 - [Validation] Insufficient stock: cannot reduce below 0 (Requested stock: -10).
+2026-12-11 21:53:20,267 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from POST /api/inventory/stock
+2026-12-11 21:53:20,274 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from POST /api/inventory/update
+2026-12-11 21:53:20,285 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/inventory/stock
+2026-12-11 21:53:20,295 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/inventory/update
+2026-12-11 21:53:20,303 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from POST /api/inventory/stock
+2026-12-11 21:53:20,314 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from POST /api/inventory/update
+2026-12-11 21:53:20,324 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from POST /api/inventory/stock
+2026-12-11 21:53:20,336 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from POST /api/inventory/update
+2026-12-11 21:53:24,963 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Manager Inwarded Item' (SKU-2763) by 'manager1': qty=10, price=₹500.00.
+2026-12-11 21:53:24,998 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from GET /api/staff
+2026-12-11 21:53:25,005 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from GET /api/logs
+2026-12-11 21:53:25,014 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from POST /api/logs/clear
+2026-12-11 21:53:25,021 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from GET /api/analytics/sqc
+2026-12-11 21:53:25,033 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from GET /api/pos/history
+2026-12-11 21:53:25,041 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from POST /api/auth/delete-account
+2026-12-11 21:53:25,050 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from GET /api/customer/invoices
+2026-12-11 21:53:26,241 [ERROR] Module:InventoryApp Line:21 - [Validation] Invalid category 'hjgf'. Gibberish or keyboard-mash entries are blocked by Poka-Yoke rules.
+2026-12-11 21:53:26,265 [INFO] Module:InventoryApp - [InventoryAdd] Added verified item 'Locked Catalog Item SKU-LKE536C' (SKU-LKE536C) by 'mega3ac': qty=10, price=₹500.00.
+2026-12-11 21:53:26,277 [INFO] Module:InventoryApp - [StockMerge] Merged +5 units into 'Locked Catalog Item SKU-LKE536C' (SKU-LKE536C) by 'mega3ac': stock 10 -> 15 (category='Electronics', price=₹500.00 preserved).
+2026-12-11 21:53:26,291 [INFO] Module:InventoryApp - [PriceAudit] User: 'mega3ac' | SKU: 'SKU-LKE536C' | Old Price: ₹500.00 -> New Price: ₹625.50 | Asset Valuation: ₹7500.00 -> ₹9382.50 | Timestamp: 2026-12-11 21:53:26
+2026-12-11 21:53:26,291 [INFO] Module:InventoryApp - [CategoryAudit] User: 'mega3ac' | SKU: 'SKU-LKE536C' | Old Category: 'Electronics' -> New Category: 'Peripherals' | Timestamp: 2026-12-11 21:53:26
+2026-12-11 21:53:28,015 [INFO] Module:InventoryApp - [CustomerPortal] [B2BQuoteRequest] Client 'client1' requested reorder/quote for SKU-1002 (Qty: 12 units).
+2026-12-11 21:53:28,015 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from GET /api/customer/product/SKU-1002
+2026-12-11 21:53:28,023 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from GET /api/customer/product/SKU-1002
+2026-12-11 21:53:28,035 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/customer/product/SKU-1002
+2026-12-11 21:53:28,045 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'manager1' (Role: Inventory Manager) blocked from GET /api/customer/product/SKU-1002
+2026-12-11 21:53:28,085 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: Supplier 'vendor1' attempted to view foreign GRN GRN-20261203-5201
+2026-12-11 21:53:28,092 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/vendor/item/SKU-1006
+2026-12-11 21:53:28,101 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/vendor/grn/GRN-20261211-7756
+2026-12-11 21:53:28,111 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from GET /api/vendor/item/SKU-1006
+2026-12-11 21:53:28,120 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from GET /api/vendor/grn/GRN-20261211-7756
+2026-12-11 21:53:28,132 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/vendor/item/SKU-1006
+2026-12-11 21:53:28,141 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/vendor/grn/GRN-20261211-7756
+2026-12-11 21:53:28,172 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/bugs/status
+2026-12-11 21:53:28,182 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'client1' (Role: B2B Customer) blocked from GET /api/bugs/47
+2026-12-11 21:53:28,191 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from GET /api/bugs/47
+2026-12-11 21:53:28,201 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from GET /api/bugs/47
+2026-12-11 21:53:31,939 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'cashier1' (Role: Billing Cashier) blocked from direct UI navigation to 'settings'
+2026-12-11 21:53:32,952 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from GET /api/inventory
+2026-12-11 21:53:32,961 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from GET /api/stats
+2026-12-11 21:53:32,971 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from GET /api/pos/history
+2026-12-11 21:53:32,983 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from GET /api/bugs
+2026-12-11 21:53:32,993 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'vendor1' (Role: Supplier) blocked from POST /api/inventory/grn
+2026-12-11 21:53:34,466 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/bugs/status
+2026-12-11 21:53:34,480 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/bugs/clear-resolved
+2026-12-11 21:53:34,492 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from DELETE /api/bugs/57
+2026-12-11 21:53:34,503 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/logs/clear
+2026-12-11 21:53:34,515 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/inventory/add
+2026-12-11 21:53:34,527 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from POST /api/pos/checkout
+2026-12-11 21:53:34,541 [ERROR] Module:InventoryApp Line:21 - [RBACGuard] 403 Forbidden: User 'auditor1' (Role: TQM Auditor) blocked from GET /api/staff

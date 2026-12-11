@@ -764,6 +764,99 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         for blocked in (client, vendor, cashier):
             self.assertEqual(blocked.get(f"/api/bugs/{bug_id}").status_code, 403)
 
+    def test_poka_yoke_merge_lock_category_validation_and_price_audit(self):
+        admin = self._login(DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW)
+        client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
+        cashier = self._login(DEFAULT_DEMO_CASHIER, DEFAULT_DEMO_CASHIER_PW)
+
+        # 1) HTML controls for Field-Lock, Category Select & Valuation Preview exist
+        html = admin.get("/").get_data(as_text=True)
+        for token in (
+            "add-merge-lock-banner",
+            "syncAddMergeLock",
+            "setAddMasterFieldsLock",
+            "edit-price-preview",
+            "updateEditImpactPreview",
+            "Office Supplies",
+        ):
+            self.assertIn(token, html)
+
+        # 2) Gibberish category rejected + logged in Defect Tracker
+        gib_sku = f"SKU-GB{uuid.uuid4().hex[:5].upper()}"
+        r_gib = admin.post("/api/inventory/add", json={
+            "sku": gib_sku,
+            "name": "Gibberish Test Item",
+            "category": "hjgf",
+            "quantity": 5,
+            "unit_price": 100.0,
+        })
+        self.assertEqual(r_gib.status_code, 400)
+        self.assertIn("Invalid category", r_gib.get_json()["message"])
+        bugs = admin.get("/api/bugs").get_json()["bugs"]
+        self.assertTrue(any(gib_sku in b["description"] and "hjgf" in b["description"] for b in bugs))
+
+        # 3) Create isolated item, merge with conflicting price/category, verify master values remain untouched
+        iso_sku = f"SKU-LK{uuid.uuid4().hex[:5].upper()}"
+        iso_name = f"Locked Catalog Item {iso_sku}"
+        r_ok = admin.post("/api/inventory/add", json={
+            "sku": iso_sku,
+            "name": iso_name,
+            "category": "Electronics",
+            "quantity": 10,
+            "unit_price": 500.0,
+            "reorder_level": 4,
+            "supplier_name": PRIMARY_VENDOR_NAME,
+        })
+        self.assertEqual(r_ok.status_code, 200)
+
+        try:
+            r_merge = admin.post("/api/inventory/add", json={
+                "sku": "SKU-9991",
+                "name": iso_name.lower(),
+                "category": "Audio",
+                "quantity": 5,
+                "unit_price": 9999.0,
+                "reorder_level": 99,
+                "confirm_merge": True,
+                "update_pricing": True,
+            })
+            self.assertEqual(r_merge.status_code, 200)
+            merged_item = r_merge.get_json()["item"]
+            self.assertEqual(merged_item["sku"], iso_sku)
+            self.assertEqual(merged_item["quantity"], 15)
+            self.assertEqual(merged_item["category"], "Electronics")
+            self.assertEqual(merged_item["unit_price"], 500.0)
+            self.assertEqual(merged_item["reorder_level"], 4)
+
+            # 4) Safe Price & Category Update via Edit Item API logs [PriceAudit] & syncs Client/Cashier views
+            r_edit = admin.post("/api/inventory/update", json={
+                "sku": iso_sku,
+                "name": iso_name,
+                "category": "Peripherals",
+                "quantity": 15,
+                "unit_price": 625.50,
+                "reorder_level": 4,
+            })
+            self.assertEqual(r_edit.status_code, 200)
+
+            logs_blob = "\n".join(admin.get("/api/logs").get_json()["logs"])
+            self.assertIn("[PriceAudit]", logs_blob)
+            self.assertIn(iso_sku, logs_blob)
+            self.assertIn("500.00", logs_blob)
+            self.assertIn("625.50", logs_blob)
+
+            # Live sync check in Client Portal & Cashier catalog
+            cat_match = [it for it in client.get("/api/customer/catalog").get_json()["catalog"] if it["sku"] == iso_sku][0]
+            self.assertEqual(cat_match["unit_price"], 625.50)
+            self.assertEqual(cat_match["category"], "Peripherals")
+            self.assertEqual(cat_match["quantity"], 15)
+
+            cashier_match = [it for it in cashier.get("/api/inventory").get_json()["items"] if it["sku"] == iso_sku][0]
+            self.assertEqual(cashier_match["unit_price"], 625.50)
+            self.assertEqual(cashier_match["category"], "Peripherals")
+        finally:
+            admin.delete(f"/api/inventory/delete/{iso_sku}")
+
 
 if __name__ == "__main__":
     unittest.main()

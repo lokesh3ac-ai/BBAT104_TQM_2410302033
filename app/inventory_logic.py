@@ -1,6 +1,90 @@
 import re
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from app.database import get_connection
 from app.bug_tracker import log_bug_to_db, log_system_error, log_audit_event
+
+STANDARD_CATEGORIES = (
+    "Electronics",
+    "Peripherals",
+    "Accessories",
+    "Networking",
+    "Audio",
+    "Storage",
+    "Display",
+    "Office Supplies",
+    "General",
+)
+
+_KEYBOARD_MASH_SUBSTRINGS = (
+    "asdf", "sdfg", "dfgh", "fghj", "ghjk", "hjkl",
+    "qwer", "wert", "erty", "rtyu", "tyui", "yuio", "uiop",
+    "zxcv", "xcvb", "cvbn", "vbnm", "hjgf", "qwrt",
+)
+
+
+def validate_category(category: str) -> str:
+    """
+    Poka-Yoke Category Standardization Check:
+    Rejects blank, short, symbol-only, or gibberish category names (e.g., 'hjgf').
+    Normalizes matching standard categories cleanly.
+    """
+    cat = " ".join(str(category or "").strip().split())
+    if not cat:
+        raise ValueError("Category cannot be blank.")
+
+    for std in STANDARD_CATEGORIES:
+        if cat.lower() == std.lower():
+            return std
+
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 &/\-]{2,49}", cat):
+        raise ValueError(
+            f"Invalid category '{cat}'. Category must be at least 3 alphabetic characters "
+            "without random symbols and follow naming standards."
+        )
+
+    alpha_chars = [c for c in cat if c.isalpha()]
+    if len(alpha_chars) < 3:
+        raise ValueError(
+            f"Invalid category '{cat}'. Must contain at least 3 alphabetic characters."
+        )
+
+    lower_cat = cat.lower()
+    if any(mash in lower_cat for mash in _KEYBOARD_MASH_SUBSTRINGS):
+        raise ValueError(
+            f"Invalid category '{cat}'. Gibberish or keyboard-mash entries are blocked by Poka-Yoke rules."
+        )
+
+    if re.search(r"([a-z])\1\1", lower_cat):
+        raise ValueError(
+            f"Invalid category '{cat}'. Repeated-character gibberish is not permitted."
+        )
+
+    tokens = re.findall(r"[A-Za-z]+", cat)
+    for tok in tokens:
+        if len(tok) >= 3 and not any(ch in "aeiouyAEIOUY" for ch in tok):
+            raise ValueError(
+                f"Invalid category '{cat}'. Category words must follow valid naming standards (no gibberish like '{tok}')."
+            )
+
+    return cat
+
+
+def validate_unit_price(unit_price) -> float:
+    """Enforces unit_price > 0 and at most 2 decimal places."""
+    raw = str(unit_price).strip()
+    try:
+        dec = Decimal(raw)
+    except InvalidOperation:
+        raise ValueError("Unit price must be a valid number.")
+
+    if not dec.is_finite() or dec <= 0:
+        raise ValueError("Unit price must be strictly greater than 0.")
+
+    if dec.normalize().as_tuple().exponent < -2:
+        raise ValueError("Unit price can have at most 2 decimal places (Poka-Yoke boundary violation).")
+
+    return round(float(dec), 2)
 
 
 def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_price: str, reorder_level: str = "5"):
@@ -10,17 +94,15 @@ def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_p
     """
     sku = str(sku).strip()
     name = str(name).strip()
-    category = str(category).strip()
 
     # 1. SKU Format Check: Pattern 'SKU-XXXX' (alphanumeric 3 to 8 chars)
     if not re.match(r"^SKU-[A-Z0-9]{3,8}$", sku):
         raise ValueError("Invalid SKU format. Must match pattern 'SKU-XXXX' (e.g., SKU-101, SKU-AB01).")
 
-    # 2. Item Name & Category Validation
+    # 2. Item Name & Standardized Category Validation
     if not name or len(name) < 2:
         raise ValueError("Item name must be at least 2 characters long.")
-    if not category:
-        raise ValueError("Category cannot be blank.")
+    category = validate_category(category)
 
     # 3. Numeric & Boundary Checks
     try:
@@ -31,13 +113,7 @@ def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_p
     if qty < 0:
         raise ValueError("Quantity cannot be negative (Poka-Yoke lower limit violation).")
 
-    try:
-        price = float(unit_price)
-    except ValueError:
-        raise ValueError("Unit price must be a valid number.")
-
-    if price <= 0:
-        raise ValueError("Unit price must be strictly greater than 0.")
+    price = validate_unit_price(unit_price)
 
     try:
         reorder = int(reorder_level)
@@ -123,30 +199,22 @@ def add_or_merge_item(
                 }
 
             new_qty = ex_qty + v_qty
-            final_price = v_price if update_pricing else ex_price
-            final_reorder = v_reorder if update_pricing else ex_reorder
-            final_supplier = ex_sup if ex_sup else v_supplier
 
             cursor.execute(
                 """
                 UPDATE items
-                SET quantity = ?, unit_price = ?, reorder_level = ?, supplier_name = ?
+                SET quantity = ?
                 WHERE item_id = ?
                 """,
-                (new_qty, final_price, final_reorder, final_supplier, ex_id),
+                (new_qty, ex_id),
             )
             conn.commit()
 
             actor = actor_username or "System"
-            pricing_note = (
-                f"price=₹{final_price:.2f}, reorder={final_reorder}"
-                if update_pricing
-                else "pricing unchanged"
-            )
             log_audit_event(
                 "StockMerge",
                 f"Merged +{v_qty} units into '{ex_name}' ({ex_sku}) by '{actor}': "
-                f"stock {ex_qty} -> {new_qty} ({pricing_note}).",
+                f"stock {ex_qty} -> {new_qty} (category='{ex_cat}', price=₹{ex_price:.2f} preserved).",
             )
             return {
                 "success": True,
@@ -154,7 +222,7 @@ def add_or_merge_item(
                 "sku": ex_sku,
                 "message": (
                     f"Stock merged into existing item '{ex_name}' ({ex_sku}): "
-                    f"+{v_qty} units added (New Stock: {new_qty})."
+                    f"+{v_qty} units added (New Stock: {new_qty}). Master category & pricing preserved."
                 ),
                 "item": {
                     "id": ex_id,
@@ -162,9 +230,10 @@ def add_or_merge_item(
                     "name": ex_name,
                     "category": ex_cat,
                     "quantity": new_qty,
-                    "unit_price": final_price,
-                    "reorder_level": final_reorder,
-                    "total_value": round(new_qty * final_price, 2),
+                    "unit_price": ex_price,
+                    "reorder_level": ex_reorder,
+                    "supplier_name": ex_sup,
+                    "total_value": round(new_qty * ex_price, 2),
                 },
             }
 
@@ -487,22 +556,14 @@ def update_item_details(
     quantity=None,
     actor_username: str = "",
 ):
-    """Updates item attributes (and optional direct Stock Level) atomically, scoped to user_id."""
+    """Updates item attributes (and optional direct Stock Level) atomically with Poka-Yoke price/category audit logging."""
     conn = None
     try:
         name = str(name).strip()
-        category = str(category).strip()
         if not name or len(name) < 2:
             raise ValueError("Item name must be at least 2 characters long.")
-        if not category:
-            raise ValueError("Category cannot be blank.")
-
-        try:
-            price = float(unit_price)
-        except ValueError:
-            raise ValueError("Unit price must be a valid number.")
-        if price <= 0:
-            raise ValueError("Unit price must be strictly greater than 0.")
+        category = validate_category(category)
+        price = validate_unit_price(unit_price)
 
         try:
             reorder = int(reorder_level)
@@ -525,14 +586,20 @@ def update_item_details(
         cursor.execute("BEGIN IMMEDIATE;")
 
         if user_id is not None:
-            cursor.execute("SELECT quantity FROM items WHERE sku = ? AND user_id = ?", (sku, user_id))
+            cursor.execute(
+                "SELECT quantity, unit_price, category FROM items WHERE sku = ? AND user_id = ?",
+                (sku, user_id),
+            )
         else:
-            cursor.execute("SELECT quantity FROM items WHERE sku = ?", (sku,))
+            cursor.execute(
+                "SELECT quantity, unit_price, category FROM items WHERE sku = ?",
+                (sku,),
+            )
         existing_row = cursor.fetchone()
         if not existing_row:
             conn.rollback()
             return False, f"Item with SKU '{sku}' not found."
-        old_qty = existing_row[0]
+        old_qty, old_price, old_cat = int(existing_row[0]), float(existing_row[1]), str(existing_row[2] or "")
 
         new_qty = parsed_qty if parsed_qty is not None else old_qty
 
@@ -577,9 +644,26 @@ def update_item_details(
                 )
         conn.commit()
 
+        actor = actor_username or "System"
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        if round(price, 2) != round(old_price, 2):
+            old_val = round(old_qty * old_price, 2)
+            new_val = round(new_qty * price, 2)
+            log_audit_event(
+                "PriceAudit",
+                f"User: '{actor}' | SKU: '{sku}' | Old Price: ₹{old_price:.2f} -> New Price: ₹{price:.2f} | "
+                f"Asset Valuation: ₹{old_val:.2f} -> ₹{new_val:.2f} | Timestamp: {ts}",
+            )
+
+        if category != old_cat:
+            log_audit_event(
+                "CategoryAudit",
+                f"User: '{actor}' | SKU: '{sku}' | Old Category: '{old_cat}' -> New Category: '{category}' | Timestamp: {ts}",
+            )
+
         if parsed_qty is not None and new_qty != old_qty:
             delta = new_qty - old_qty
-            actor = actor_username or "System"
             log_audit_event(
                 "BulkStockEdit",
                 f"User '{actor}' edited SKU '{sku}' ({name}) stock via Edit Modal: old={old_qty}, new={new_qty}, delta={delta:+d}.",
@@ -618,7 +702,7 @@ def update_item_details(
 
 
 def get_all_categories(user_id=None):
-    """Returns list of distinct categories present in inventory for user_id."""
+    """Returns verified standard categories merged with distinct store categories."""
     conn = None
     try:
         conn = get_connection()
@@ -628,10 +712,16 @@ def get_all_categories(user_id=None):
         else:
             cursor.execute("SELECT DISTINCT category FROM items ORDER BY category ASC")
         rows = cursor.fetchall()
-        distinct = [r[0] for r in rows if r[0]]
-        return distinct if distinct else ["Peripherals", "Display", "Electronics", "Accessories"]
+        merged = list(STANDARD_CATEGORIES)
+        seen = {c.lower() for c in merged}
+        for r in rows:
+            val = str(r[0] or "").strip()
+            if val and val.lower() not in seen:
+                merged.append(val)
+                seen.add(val.lower())
+        return merged
     except Exception:
-        return ["Peripherals", "Display", "Electronics", "Accessories"]
+        return list(STANDARD_CATEGORIES)
     finally:
         if conn:
             try:
