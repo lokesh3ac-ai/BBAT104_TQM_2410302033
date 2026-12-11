@@ -375,33 +375,77 @@ def delete_item(identifier, user_id=None):
                 pass
 
 
-def update_stock(sku: str, delta: int, user_id=None):
-    """Adjusts stock levels inside an atomic IMMEDIATE transaction with lower bound Poka-Yoke check."""
+def update_stock(sku: str, delta: int = 0, user_id=None, mode: str = "delta", quantity=None, actor_username: str = ""):
+    """
+    Adjusts stock levels inside an atomic IMMEDIATE transaction with Poka-Yoke lower-bound check (>= 0).
+    Supports mode='delta' (relative +/- delta), 'add', 'deduct', or 'set' (exact stock).
+    Logs valid updates to Live Audit Console and logs underflow traps to Defect Tracker & system_errors.log.
+    """
     conn = None
     try:
+        mode = str(mode or "delta").strip().lower()
+        if mode not in ("delta", "add", "deduct", "set"):
+            raise ValueError(f"Unsupported stock adjustment mode '{mode}'.")
+
+        if mode in ("add", "deduct", "set"):
+            if quantity is None or str(quantity).strip() == "":
+                raise ValueError("Stock quantity must be a valid integer.")
+            try:
+                qty_val = int(quantity)
+            except (ValueError, TypeError):
+                raise ValueError("Stock quantity must be a valid integer.")
+            if mode in ("add", "deduct") and qty_val <= 0:
+                raise ValueError("Bulk adjustment quantity must be greater than 0.")
+        else:
+            try:
+                delta = int(delta)
+            except (ValueError, TypeError):
+                raise ValueError("Delta adjustment must be a valid integer.")
+
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("BEGIN IMMEDIATE;")
         if user_id is not None:
-            cursor.execute("SELECT quantity FROM items WHERE sku = ? AND user_id = ?", (sku, user_id))
+            cursor.execute("SELECT quantity, name FROM items WHERE sku = ? AND user_id = ?", (sku, user_id))
         else:
-            cursor.execute("SELECT quantity FROM items WHERE sku = ?", (sku,))
+            cursor.execute("SELECT quantity, name FROM items WHERE sku = ?", (sku,))
         row = cursor.fetchone()
         if not row:
             conn.rollback()
             return False, "Item not found."
 
-        current_qty = row[0]
-        new_qty = current_qty + delta
+        current_qty, item_name = row[0], row[1]
+
+        if mode == "add":
+            computed_delta = qty_val
+            new_qty = current_qty + qty_val
+        elif mode == "deduct":
+            computed_delta = -qty_val
+            new_qty = current_qty - qty_val
+        elif mode == "set":
+            new_qty = qty_val
+            computed_delta = new_qty - current_qty
+        else:
+            computed_delta = delta
+            new_qty = current_qty + delta
+
         if new_qty < 0:
-            raise ValueError(f"Insufficient stock. Available: {current_qty}, Requested deduction: {abs(delta)}")
+            raise ValueError(
+                f"Insufficient stock: cannot reduce below 0 for '{sku}' (Available: {current_qty}, Requested change: {computed_delta:+d})."
+            )
 
         if user_id is not None:
             cursor.execute("UPDATE items SET quantity = ? WHERE sku = ? AND user_id = ?", (new_qty, sku, user_id))
         else:
             cursor.execute("UPDATE items SET quantity = ? WHERE sku = ?", (new_qty, sku))
         conn.commit()
-        return True, f"Stock updated. New Quantity: {new_qty}"
+
+        actor = actor_username or "System"
+        log_audit_event(
+            "StockUpdate",
+            f"User '{actor}' updated SKU '{sku}' ({item_name}) [{mode}]: old={current_qty}, new={new_qty}, delta={computed_delta:+d}.",
+        )
+        return True, f"Stock updated ({current_qty} → {new_qty}, net {computed_delta:+d}). New Quantity: {new_qty}"
     except ValueError as ve:
         if conn:
             try:
@@ -432,8 +476,18 @@ def update_stock(sku: str, delta: int, user_id=None):
                 pass
 
 
-def update_item_details(sku: str, name: str, category: str, unit_price: str, reorder_level: str, user_id=None, supplier_name=None):
-    """Updates non-stock attributes of an existing item atomically, scoped to user_id."""
+def update_item_details(
+    sku: str,
+    name: str,
+    category: str,
+    unit_price: str,
+    reorder_level: str,
+    user_id=None,
+    supplier_name=None,
+    quantity=None,
+    actor_username: str = "",
+):
+    """Updates item attributes (and optional direct Stock Level) atomically, scoped to user_id."""
     conn = None
     try:
         name = str(name).strip()
@@ -457,9 +511,30 @@ def update_item_details(sku: str, name: str, category: str, unit_price: str, reo
         if reorder < 0:
             raise ValueError("Reorder level cannot be negative.")
 
+        parsed_qty = None
+        if quantity is not None and str(quantity).strip() != "":
+            try:
+                parsed_qty = int(quantity)
+            except (ValueError, TypeError):
+                raise ValueError("Stock level must be a valid integer.")
+            if parsed_qty < 0:
+                raise ValueError(f"Insufficient stock: cannot reduce below 0 (Requested stock: {parsed_qty}).")
+
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("BEGIN IMMEDIATE;")
+
+        if user_id is not None:
+            cursor.execute("SELECT quantity FROM items WHERE sku = ? AND user_id = ?", (sku, user_id))
+        else:
+            cursor.execute("SELECT quantity FROM items WHERE sku = ?", (sku,))
+        existing_row = cursor.fetchone()
+        if not existing_row:
+            conn.rollback()
+            return False, f"Item with SKU '{sku}' not found."
+        old_qty = existing_row[0]
+
+        new_qty = parsed_qty if parsed_qty is not None else old_qty
 
         if supplier_name is not None:
             v_sup = str(supplier_name).strip()
@@ -467,42 +542,48 @@ def update_item_details(sku: str, name: str, category: str, unit_price: str, reo
                 cursor.execute(
                     """
                     UPDATE items
-                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, supplier_name = ?
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, supplier_name = ?, quantity = ?
                     WHERE sku = ? AND user_id = ?
                     """,
-                    (name, category, price, reorder, v_sup, sku, user_id),
+                    (name, category, price, reorder, v_sup, new_qty, sku, user_id),
                 )
             else:
                 cursor.execute(
                     """
                     UPDATE items
-                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, supplier_name = ?
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, supplier_name = ?, quantity = ?
                     WHERE sku = ?
                     """,
-                    (name, category, price, reorder, v_sup, sku),
+                    (name, category, price, reorder, v_sup, new_qty, sku),
                 )
         else:
             if user_id is not None:
                 cursor.execute(
                     """
                     UPDATE items
-                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, quantity = ?
                     WHERE sku = ? AND user_id = ?
                     """,
-                    (name, category, price, reorder, sku, user_id),
+                    (name, category, price, reorder, new_qty, sku, user_id),
                 )
             else:
                 cursor.execute(
                     """
                     UPDATE items
-                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?
+                    SET name = ?, category = ?, unit_price = ?, reorder_level = ?, quantity = ?
                     WHERE sku = ?
                     """,
-                    (name, category, price, reorder, sku),
+                    (name, category, price, reorder, new_qty, sku),
                 )
         conn.commit()
-        if cursor.rowcount == 0:
-            return False, f"Item with SKU '{sku}' not found."
+
+        if parsed_qty is not None and new_qty != old_qty:
+            delta = new_qty - old_qty
+            actor = actor_username or "System"
+            log_audit_event(
+                "BulkStockEdit",
+                f"User '{actor}' edited SKU '{sku}' ({name}) stock via Edit Modal: old={old_qty}, new={new_qty}, delta={delta:+d}.",
+            )
         return True, f"Item '{sku}' updated successfully."
     except ValueError as ve:
         if conn:
@@ -513,7 +594,9 @@ def update_item_details(sku: str, name: str, category: str, unit_price: str, reo
             except Exception:
                 pass
         log_system_error("Validation", str(ve))
-        log_bug_to_db("ValidationModule", "ValidationFailure", 2, f"Failed update for SKU '{sku}': {ve}")
+        defect_type = "NegativeStockAttempt" if "cannot reduce below 0" in str(ve) else "ValidationFailure"
+        severity = 3 if defect_type == "NegativeStockAttempt" else 2
+        log_bug_to_db("ValidationModule", defect_type, severity, f"Failed update for SKU '{sku}': {ve}")
         return False, str(ve)
     except Exception as e:
         if conn:

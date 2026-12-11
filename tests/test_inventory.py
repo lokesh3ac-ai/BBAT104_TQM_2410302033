@@ -126,5 +126,52 @@ class TestInventoryQualityControls(unittest.TestCase):
         skus = [it[1] for it in inv_logic.get_all_items()]
         self.assertEqual(skus, ["SKU-3002", "SKU-3005", "SKU-3010"])
 
+    # Test 10: Bulk stock modes (add, deduct, set) and negative guard
+    def test_bulk_stock_modes_and_negative_guard(self):
+        inv_logic.add_item("SKU-4001", "Bulk Test Unit", "Hardware", "10", "50", "5")
+        ok_add, _ = inv_logic.update_stock("SKU-4001", mode="add", quantity=40, actor_username="tester")
+        self.assertTrue(ok_add)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4001"][0]
+        self.assertEqual(item[4], 50)
+
+        ok_ded, _ = inv_logic.update_stock("SKU-4001", mode="deduct", quantity=20, actor_username="tester")
+        self.assertTrue(ok_ded)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4001"][0]
+        self.assertEqual(item[4], 30)
+
+        ok_set, _ = inv_logic.update_stock("SKU-4001", mode="set", quantity=120, actor_username="tester")
+        self.assertTrue(ok_set)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4001"][0]
+        self.assertEqual(item[4], 120)
+
+        # Negative deduction must fail and keep stock at 120
+        ok_bad, msg_bad = inv_logic.update_stock("SKU-4001", mode="deduct", quantity=150, actor_username="tester")
+        self.assertFalse(ok_bad)
+        self.assertIn("Insufficient stock: cannot reduce below 0", msg_bad)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4001"][0]
+        self.assertEqual(item[4], 120)
+
+    # Test 11: Direct stock editing via update_item_details and negative guard
+    def test_direct_stock_edit_and_negative_guard(self):
+        inv_logic.add_item("SKU-4002", "Direct Edit Unit", "Hardware", "15", "20", "5")
+        ok_upd, _ = inv_logic.update_item_details(
+            "SKU-4002", "Direct Edit Unit Updated", "Hardware", "25", "10", quantity=75, actor_username="tester"
+        )
+        self.assertTrue(ok_upd)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4002"][0]
+        self.assertEqual(item[2], "Direct Edit Unit Updated")
+        self.assertEqual(item[4], 75)
+        self.assertEqual(item[5], 25.0)
+        self.assertEqual(item[6], 10)
+
+        ok_neg, msg_neg = inv_logic.update_item_details(
+            "SKU-4002", "Direct Edit Unit Updated", "Hardware", "25", "10", quantity=-5, actor_username="tester"
+        )
+        self.assertFalse(ok_neg)
+        self.assertIn("Insufficient stock: cannot reduce below 0", msg_neg)
+        item = [it for it in inv_logic.get_all_items() if it[1] == "SKU-4002"][0]
+        self.assertEqual(item[4], 75)
+
+
 if __name__ == "__main__":
     unittest.main()

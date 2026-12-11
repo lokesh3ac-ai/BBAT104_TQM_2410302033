@@ -371,12 +371,34 @@ def api_update_stock():
     data = request.json or {}
     sku = data.get("sku", "")
     user_id = get_request_user_id()
+    user = get_current_user()
+    actor_username = user.get("username", "") if user else ""
+
+    mode = str(data.get("mode", "delta")).strip().lower()
+    if mode in ("add", "deduct", "set"):
+        quantity = data.get("quantity", None)
+        success, msg = update_stock(
+            sku,
+            delta=0,
+            user_id=user_id,
+            mode=mode,
+            quantity=quantity,
+            actor_username=actor_username,
+        )
+        return jsonify({"success": success, "message": msg}), (200 if success else 400)
+
     try:
         delta = int(data.get("delta", 0))
     except (ValueError, TypeError):
         return jsonify({"success": False, "message": "Delta adjustment must be an integer."}), 400
 
-    success, msg = update_stock(sku, delta, user_id=user_id)
+    success, msg = update_stock(
+        sku,
+        delta=delta,
+        user_id=user_id,
+        mode="delta",
+        actor_username=actor_username,
+    )
     return jsonify({"success": success, "message": msg}), (200 if success else 400)
 
 
@@ -390,10 +412,21 @@ def api_update_item():
     unit_price = data.get("unit_price", "0")
     reorder_level = data.get("reorder_level", "5")
     supplier_name = data.get("supplier_name", None)
+    quantity = data.get("quantity", None)
     user_id = get_request_user_id()
+    user = get_current_user()
+    actor_username = user.get("username", "") if user else ""
 
     success, msg = update_item_details(
-        sku, name, category, unit_price, reorder_level, user_id=user_id, supplier_name=supplier_name
+        sku,
+        name,
+        category,
+        unit_price,
+        reorder_level,
+        user_id=user_id,
+        supplier_name=supplier_name,
+        quantity=quantity,
+        actor_username=actor_username,
     )
     return jsonify({"success": success, "message": msg}), (200 if success else 400)
 

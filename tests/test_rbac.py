@@ -550,6 +550,120 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         bugs = admin.get("/api/bugs").get_json()["bugs"]
         self.assertTrue(any(b["defect_type"] == "DuplicateSKU" and "SKU-1002" in b["description"] for b in bugs))
 
+    def _login(self, username, password):
+        client = app.test_client()
+        client.testing = True
+        res = client.post("/api/auth/login", json={"username": username, "password": password})
+        self.assertEqual(res.status_code, 200, f"Login failed for {username}")
+        return client
+
+    def test_bulk_stock_controls_rbac_and_poka_yoke(self):
+        admin = self._login(DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW)
+        manager = self._login(DEFAULT_DEMO_MANAGER, DEFAULT_DEMO_MANAGER_PW)
+        cashier = self._login(DEFAULT_DEMO_CASHIER, DEFAULT_DEMO_CASHIER_PW)
+        auditor = self._login(DEFAULT_DEMO_AUDITOR, DEFAULT_DEMO_AUDITOR_PW)
+        client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
+        vendor = self._login(DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW)
+
+        # UI controls presence check
+        html_res = admin.get("/")
+        self.assertEqual(html_res.status_code, 200)
+        html_text = html_res.get_data(as_text=True)
+        for token in ("applyDetailBulkStock()", "detail-bulk-mode", "detail-bulk-qty", "edit-qty", "edit-stock-preview"):
+            self.assertIn(token, html_text)
+
+        # Create an isolated test SKU to manipulate without altering baseline demo stock
+        test_sku = f"SKU-BK{uuid.uuid4().hex[:5].upper()}"
+        res_add = admin.post("/api/inventory/add", json={
+            "sku": test_sku,
+            "name": f"Bulk Sync Item {test_sku}",
+            "category": "Electronics",
+            "quantity": 10,
+            "unit_price": 100.0,
+            "reorder_level": 5,
+            "supplier_name": "Apex Semiconductors",
+        })
+        self.assertEqual(res_add.status_code, 200)
+
+        try:
+            # 1) Manager bulk stock add (+40 => 50), deduct (-15 => 35), set (=60)
+            r1 = manager.post("/api/inventory/stock", json={"sku": test_sku, "mode": "add", "quantity": 40})
+            self.assertEqual(r1.status_code, 200)
+            r2 = manager.post("/api/inventory/stock", json={"sku": test_sku, "mode": "deduct", "quantity": 15})
+            self.assertEqual(r2.status_code, 200)
+            r3 = manager.post("/api/inventory/stock", json={"sku": test_sku, "mode": "set", "quantity": 60})
+            self.assertEqual(r3.status_code, 200)
+
+            # Verify live sync across inventory API, KPIs, and Customer Catalog portal
+            inv_items = admin.get("/api/inventory").get_json()["items"]
+            target = [it for it in inv_items if it["sku"] == test_sku][0]
+            self.assertEqual(target["quantity"], 60)
+
+            cat_items = client.get("/api/customer/catalog").get_json()["catalog"]
+            cat_target = [it for it in cat_items if it["sku"] == test_sku][0]
+            self.assertEqual(cat_target["quantity"], 60)
+
+            # 2) Direct Pencil Icon Edit with quantity (60 -> 85)
+            r_edit = admin.post("/api/inventory/update", json={
+                "sku": test_sku,
+                "name": f"Bulk Sync Item {test_sku}",
+                "category": "Electronics",
+                "unit_price": 100.0,
+                "reorder_level": 5,
+                "quantity": 85,
+                "supplier_name": "Apex Semiconductors",
+            })
+            self.assertEqual(r_edit.status_code, 200)
+
+            inv_items_after = admin.get("/api/inventory").get_json()["items"]
+            target_after = [it for it in inv_items_after if it["sku"] == test_sku][0]
+            self.assertEqual(target_after["quantity"], 85)
+
+            # Verify Live Audit Console logs record StockUpdate & BulkStockEdit
+            logs = admin.get("/api/logs").get_json()["logs"]
+            log_blob = "\n".join(logs)
+            self.assertIn("[StockUpdate]", log_blob)
+            self.assertIn("[BulkStockEdit]", log_blob)
+            self.assertIn(test_sku, log_blob)
+
+            # 3) Poka-Yoke lower bound rejection (< 0) on both endpoints + defect logging
+            r_neg_bulk = admin.post("/api/inventory/stock", json={"sku": test_sku, "mode": "deduct", "quantity": 500})
+            self.assertEqual(r_neg_bulk.status_code, 400)
+            self.assertIn("Insufficient stock: cannot reduce below 0", r_neg_bulk.get_json()["message"])
+
+            r_neg_edit = admin.post("/api/inventory/update", json={
+                "sku": test_sku,
+                "name": f"Bulk Sync Item {test_sku}",
+                "category": "Electronics",
+                "unit_price": 100.0,
+                "reorder_level": 5,
+                "quantity": -10,
+            })
+            self.assertEqual(r_neg_edit.status_code, 400)
+            self.assertIn("Insufficient stock: cannot reduce below 0", r_neg_edit.get_json()["message"])
+
+            # Verify DB unchanged at 85 and NegativeStockAttempt trapped in Defect Tracker
+            inv_items_final = admin.get("/api/inventory").get_json()["items"]
+            self.assertEqual([it for it in inv_items_final if it["sku"] == test_sku][0]["quantity"], 85)
+            bugs = admin.get("/api/bugs").get_json()["bugs"]
+            self.assertTrue(any(b["defect_type"] == "NegativeStockAttempt" and test_sku in b["description"] for b in bugs))
+
+            # 4) Strict RBAC enforcement: Cashier, Auditor, Customer, Supplier get 403 on both routes
+            for restricted_client in (cashier, auditor, client, vendor):
+                rs = restricted_client.post("/api/inventory/stock", json={"sku": test_sku, "mode": "add", "quantity": 5})
+                self.assertEqual(rs.status_code, 403)
+                ru = restricted_client.post("/api/inventory/update", json={
+                    "sku": test_sku,
+                    "name": f"Bulk Sync Item {test_sku}",
+                    "category": "Electronics",
+                    "unit_price": 100.0,
+                    "reorder_level": 5,
+                    "quantity": 99,
+                })
+                self.assertEqual(ru.status_code, 403)
+        finally:
+            admin.delete(f"/api/inventory/delete/{test_sku}")
+
 
 if __name__ == "__main__":
     unittest.main()

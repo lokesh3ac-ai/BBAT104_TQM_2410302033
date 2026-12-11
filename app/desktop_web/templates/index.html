@@ -1300,14 +1300,32 @@
         <span id="detail-created" class="font-mono text-slate-600 dark:text-slate-300">-</span>
       </div>
 
-      <!-- Quick Steppers in Detail Drawer (Hidden for Cashier) -->
-      <div id="detail-drawer-steppers" class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
-        <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Quick Adjust Stock:</span>
-        <div class="flex items-center space-x-1.5">
-          <button onclick="adjustDetailStock(-5)" class="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-xs font-bold">-5</button>
-          <button onclick="adjustDetailStock(-1)" class="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-xs font-bold">-1</button>
-          <button onclick="adjustDetailStock(1)" class="px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200 text-xs font-bold">+1</button>
-          <button onclick="adjustDetailStock(5)" class="px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200 text-xs font-bold">+5</button>
+      <!-- Quick Steppers & Custom Bulk Stock Control in Detail Drawer (Hidden for Cashier/Read-Only Roles) -->
+      <div id="detail-drawer-steppers" class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Quick Adjust Stock:</span>
+          <div class="flex items-center space-x-1.5">
+            <button type="button" onclick="adjustDetailStock(-5)" class="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-xs font-bold">-5</button>
+            <button type="button" onclick="adjustDetailStock(-1)" class="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-xs font-bold">-1</button>
+            <button type="button" onclick="adjustDetailStock(1)" class="px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200 text-xs font-bold">+1</button>
+            <button type="button" onclick="adjustDetailStock(5)" class="px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200 text-xs font-bold">+5</button>
+          </div>
+        </div>
+
+        <div class="pt-2.5 border-t border-slate-200/80 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Custom Bulk Stock:</span>
+          <div class="flex items-center space-x-1.5 flex-1 justify-end">
+            <select id="detail-bulk-mode" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:border-emerald-500">
+              <option value="add">Add (+)</option>
+              <option value="deduct">Deduct (-)</option>
+              <option value="set">Set Exact Stock</option>
+            </select>
+            <input type="number" id="detail-bulk-qty" placeholder="Enter qty (e.g. 50)"
+              class="w-32 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+            <button type="button" onclick="applyDetailBulkStock()" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs">
+              Apply
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1470,7 +1488,12 @@
           <input type="text" id="edit-cat" required 
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Stock Level (≥ 0):</label>
+            <input type="number" id="edit-qty" oninput="updateEditStockPreview()" required 
+              class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white font-mono font-bold focus:outline-none focus:border-emerald-500">
+          </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Unit Price ₹ (> 0):</label>
             <input type="number" step="0.01" min="0.01" id="edit-price" required 
@@ -1481,6 +1504,11 @@
             <input type="number" min="0" id="edit-reorder" required 
               class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
           </div>
+        </div>
+
+        <div id="edit-stock-preview" class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-600 dark:text-slate-300">
+          <span>Stock Preview: -</span>
+          <span class="font-bold">Net: 0</span>
         </div>
 
         <div>
@@ -1711,6 +1739,7 @@
     let inventorySortDir = 'asc';
     let lastHighlightedSku = null;
     let pendingMergePayload = null;
+    let editOriginalQty = 0;
     let currentUser = null;
     let selectedDetailItem = null;
 
@@ -3163,16 +3192,58 @@
       document.getElementById('detail-drawer-steppers').classList.toggle('hidden', !canModify);
       document.getElementById('detail-drawer-actions').classList.toggle('hidden', !canModify);
 
+      const bulkModeEl = document.getElementById('detail-bulk-mode');
+      const bulkQtyEl = document.getElementById('detail-bulk-qty');
+      if (bulkModeEl && !bulkModeEl.dataset.keep) bulkModeEl.value = 'add';
+      if (bulkQtyEl) bulkQtyEl.value = '';
+
       openModal('itemDetailModal');
     }
 
     async function adjustDetailStock(delta) {
       if (!selectedDetailItem) return;
-      await adjustStock(selectedDetailItem.sku, delta);
-      setTimeout(() => {
-        const updated = inventoryData.find(i => i.sku === selectedDetailItem.sku);
-        if (updated) openItemDetailDrawer(updated.sku);
-      }, 100);
+      const targetSku = selectedDetailItem.sku;
+      await adjustStock(targetSku, delta);
+      const updated = inventoryData.find(i => i.sku === targetSku);
+      if (updated) openItemDetailDrawer(updated.sku);
+    }
+
+    async function applyDetailBulkStock() {
+      if (!selectedDetailItem) return;
+      const targetSku = selectedDetailItem.sku;
+      const mode = document.getElementById('detail-bulk-mode')?.value || 'add';
+      const rawQty = document.getElementById('detail-bulk-qty')?.value;
+
+      if (rawQty === '' || rawQty === null || rawQty === undefined || isNaN(Number(rawQty))) {
+        showToast('Please enter a valid numeric quantity.', 'error');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/inventory/stock', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            sku: targetSku,
+            mode: mode,
+            quantity: parseInt(rawQty, 10),
+            user_id: currentUser ? currentUser.id : null
+          })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(data.message, 'success');
+          await refreshAll();
+          const updated = inventoryData.find(i => i.sku === targetSku);
+          if (updated) openItemDetailDrawer(updated.sku);
+          flashMergedRow(targetSku);
+        } else {
+          showToast(`Poka-Yoke Trap: ${data.message}`, 'error');
+          await refreshAll();
+        }
+      } catch (err) {
+        showToast('Connection error applying bulk stock update', 'error');
+      }
     }
 
     function editFromDetailDrawer() {
@@ -3427,16 +3498,45 @@
     function openEditModal(sku) {
       const item = inventoryData.find(i => i.sku === sku);
       if (!item) return;
+      editOriginalQty = Number(item.quantity) || 0;
       document.getElementById('edit-sku').value = item.sku;
       document.getElementById('edit-sku-badge').textContent = `Target SKU: ${item.sku}`;
       document.getElementById('edit-name').value = item.name;
       document.getElementById('edit-cat').value = item.category;
+      document.getElementById('edit-qty').value = editOriginalQty;
       document.getElementById('edit-price').value = item.unit_price;
       document.getElementById('edit-reorder').value = item.reorder_level;
       if (document.getElementById('edit-supplier')) {
         document.getElementById('edit-supplier').value = item.supplier_name || '';
       }
+      updateEditStockPreview();
       openModal('editModal');
+    }
+
+    function updateEditStockPreview() {
+      const previewEl = document.getElementById('edit-stock-preview');
+      const qtyInput = document.getElementById('edit-qty');
+      if (!previewEl || !qtyInput) return;
+
+      const raw = qtyInput.value;
+      if (raw === '' || isNaN(Number(raw))) {
+        previewEl.className = 'p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-500';
+        previewEl.innerHTML = `<span>Previous Stock: ${editOriginalQty} → New Stock: -</span><span class="font-bold">Enter valid integer</span>`;
+        return;
+      }
+
+      const nextQty = parseInt(raw, 10);
+      const net = nextQty - editOriginalQty;
+      const netStr = net > 0 ? `+${net}` : `${net}`;
+
+      if (nextQty < 0) {
+        previewEl.className = 'p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-mono flex items-center justify-between text-rose-700 dark:text-rose-300';
+        previewEl.innerHTML = `<span>⚠️ Insufficient stock: cannot reduce below 0</span><span class="font-bold">${editOriginalQty} → ${nextQty} (${netStr})</span>`;
+      } else {
+        const badgeColor = net > 0 ? 'text-emerald-600 dark:text-emerald-400' : (net < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500');
+        previewEl.className = 'p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] font-mono flex items-center justify-between text-slate-700 dark:text-slate-300';
+        previewEl.innerHTML = `<span>Previous Stock: <strong>${editOriginalQty}</strong> → New Stock: <strong>${nextQty}</strong></span><span class="font-bold ${badgeColor}">Net Change: ${netStr} units</span>`;
+      }
     }
 
     async function handleEditItem(e) {
@@ -3445,6 +3545,7 @@
         sku: document.getElementById('edit-sku').value,
         name: document.getElementById('edit-name').value,
         category: document.getElementById('edit-cat').value,
+        quantity: document.getElementById('edit-qty').value,
         unit_price: document.getElementById('edit-price').value,
         reorder_level: document.getElementById('edit-reorder').value,
         supplier_name: (document.getElementById('edit-supplier')?.value || '').trim(),
@@ -3462,8 +3563,10 @@
           showToast(`Item ${payload.sku} updated successfully!`, 'success');
           closeModal('editModal');
           await refreshAll();
+          flashMergedRow(payload.sku);
         } else {
           showToast(`Update rejected: ${data.message}`, 'error');
+          await refreshAll();
         }
       } catch (err) {
         showToast('Network error updating item', 'error');
