@@ -1832,8 +1832,16 @@
         </div>
       </div>
 
-      <div class="pt-2 flex items-center justify-end border-t border-slate-100 dark:border-slate-800">
-        <button onclick="closeModal('vendorSupplyModal')" class="px-4 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold">
+      <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
+        <div class="flex items-center space-x-2">
+          <button id="vs-dispatch-btn" type="button" onclick="sendVendorDispatchNotice()"
+            class="hidden px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-sm shadow-teal-600/20 flex items-center space-x-1.5">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            <span id="vs-dispatch-btn-label">Send Dispatch Notice</span>
+          </button>
+          <span id="vs-dispatch-info" class="hidden text-[11px] text-slate-500 font-medium"></span>
+        </div>
+        <button onclick="closeModal('vendorSupplyModal')" class="px-4 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold ml-auto">
           Close
         </button>
       </div>
@@ -2044,6 +2052,8 @@
     let currentUser = null;
     let selectedDetailItem = null;
     let selectedClientProductSku = null;
+    let selectedVendorSupplyItem = null;
+    const dispatchedSkusSession = new Set();
     let selectedBugId = null;
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -2387,6 +2397,8 @@
 
       currentUser = null;
       posCart = [];
+      selectedVendorSupplyItem = null;
+      dispatchedSkusSession.clear();
       localStorage.removeItem('aeroflow_session');
       renderLoginScreen();
       showToast('Signed out successfully', 'info');
@@ -4601,11 +4613,14 @@
             alertBody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No items linked to your vendor account yet.</td></tr>`;
           } else {
             rows.forEach(item => {
-              const badge = item.quantity === 0
-                ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Out of Stock</span>`
-                : (item.needs_replenishment
-                  ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Replenish Now</span>`
-                  : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`);
+              const isDispatched = dispatchedSkusSession.has(item.sku.toUpperCase());
+              const badge = isDispatched
+                ? `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-50 text-cyan-700 border border-cyan-200" title="Dispatch notice sent — pending Inventory Manager GRN verification">Dispatch Notice Sent</span>`
+                : (item.quantity === 0
+                  ? `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200" title="Status indicator — stock below reorder threshold">Out of Stock</span>`
+                  : (item.needs_replenishment
+                    ? `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="Status indicator — stock below reorder threshold">Replenish Now</span>`
+                    : `<span class="inline-block select-none cursor-default px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`));
               const tr = document.createElement('tr');
               tr.className = item.needs_replenishment
                 ? 'cursor-pointer bg-amber-50/40 dark:bg-amber-950/10 hover:bg-amber-100/60 dark:hover:bg-slate-800/70 transition'
@@ -4658,6 +4673,52 @@
       }
     }
 
+    function renderVendorSupplyStatusBadge(it) {
+      const statusEl = document.getElementById('vs-status');
+      if (!statusEl) return;
+      const isDispatched = dispatchedSkusSession.has(it.sku.toUpperCase());
+      if (isDispatched) {
+        statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-cyan-50 text-cyan-700 border border-cyan-200" title="Dispatch notice sent — pending Inventory Manager GRN verification">Dispatch Notice Sent</span>`;
+      } else if (it.quantity === 0) {
+        statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200" title="Status indicator — stock below reorder threshold">Out of Stock</span>`;
+      } else if (it.needs_replenishment) {
+        statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200" title="Status indicator — stock below reorder threshold">Replenish Now</span>`;
+      } else {
+        statusEl.innerHTML = `<span class="inline-block select-none cursor-default px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`;
+      }
+    }
+
+    function syncVendorDispatchFooterButton(it) {
+      const btn = document.getElementById('vs-dispatch-btn');
+      const lbl = document.getElementById('vs-dispatch-btn-label');
+      const info = document.getElementById('vs-dispatch-info');
+      if (!btn || !lbl || !info) return;
+
+      const isSupplier = currentUser && currentUser.role === 'Supplier';
+      const qty = Number(it.shortage_qty || 0);
+      if (isSupplier && qty > 0) {
+        btn.classList.remove('hidden');
+        info.classList.add('hidden');
+        if (dispatchedSkusSession.has(it.sku.toUpperCase())) {
+          btn.disabled = true;
+          btn.className = 'px-4 py-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 text-xs font-bold cursor-not-allowed flex items-center space-x-1.5';
+          lbl.textContent = `Dispatch Notice Sent (+${qty} Units)`;
+        } else {
+          btn.disabled = false;
+          btn.className = 'px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition shadow-sm shadow-teal-600/20 flex items-center space-x-1.5';
+          lbl.textContent = `Send Dispatch Notice (+${qty} Units)`;
+        }
+      } else {
+        btn.classList.add('hidden');
+        if (!isSupplier && qty > 0) {
+          info.textContent = 'Receive physical delivery via Inward Stock (GRN)';
+          info.classList.remove('hidden');
+        } else {
+          info.classList.add('hidden');
+        }
+      }
+    }
+
     async function openVendorSupplyModal(sku) {
       try {
         const res = await fetch(`/api/vendor/item/${encodeURIComponent(sku)}`);
@@ -4667,6 +4728,7 @@
           return;
         }
         const it = data.item;
+        selectedVendorSupplyItem = it;
         const sh = data.supply_history || {};
         document.getElementById('vs-sku').textContent = it.sku;
         document.getElementById('vs-name').textContent = it.name;
@@ -4677,11 +4739,8 @@
           ? `${it.shortage_qty} units recommended`
           : '0 units (Healthy)';
 
-        document.getElementById('vs-status').innerHTML = it.quantity === 0
-          ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">Out of Stock</span>`
-          : (it.needs_replenishment
-            ? `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">Replenish Now</span>`
-            : `<span class="px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Healthy</span>`);
+        renderVendorSupplyStatusBadge(it);
+        syncVendorDispatchFooterButton(it);
 
         document.getElementById('vs-last-grn').textContent = sh.last_grn_date
           ? `${sh.last_grn_number} (${sh.last_grn_date})`
@@ -4696,6 +4755,36 @@
         lucide.createIcons();
       } catch (e) {
         showToast('Failed to load supply details', 'error');
+      }
+    }
+
+    async function sendVendorDispatchNotice() {
+      if (!selectedVendorSupplyItem) return;
+      const sku = selectedVendorSupplyItem.sku;
+      const qty = Number(selectedVendorSupplyItem.shortage_qty || 0);
+      if (qty <= 0) {
+        showToast('No replenishment dispatch required for healthy stock.', 'info');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/vendor/dispatch-notice', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({sku, dispatch_qty: qty})
+        });
+        const data = await res.json();
+        if (data.success) {
+          dispatchedSkusSession.add(sku.toUpperCase());
+          renderVendorSupplyStatusBadge(selectedVendorSupplyItem);
+          syncVendorDispatchFooterButton(selectedVendorSupplyItem);
+          showToast(data.message, 'success');
+          await loadVendorPortal();
+        } else {
+          showToast(data.message || 'Dispatch notice blocked', 'error');
+        }
+      } catch (e) {
+        showToast('Failed to send dispatch notice', 'error');
       }
     }
 

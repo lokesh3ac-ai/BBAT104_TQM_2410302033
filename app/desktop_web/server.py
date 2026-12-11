@@ -1637,6 +1637,100 @@ def api_vendor_grn_detail(grn_number):
         conn.close()
 
 
+@app.route("/api/vendor/dispatch-notice", methods=["POST"])
+@require_roles("Supplier")
+def api_vendor_dispatch_notice():
+    """
+    Maker-Checker Poka-Yoke Workflow:
+    Allows authenticated Suppliers to notify the store of an upcoming stock dispatch
+    for GRN verification WITHOUT directly altering live warehouse inventory stock.
+    """
+    user = get_current_user()
+    tenant_id = get_request_user_id()
+    data = request.json or {}
+    sku_clean = str(data.get("sku", "")).strip()
+    if not sku_clean:
+        return jsonify({"success": False, "message": "Target SKU code is required."}), 400
+
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
+        vrow = cursor.fetchone()
+        if not vrow:
+            return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
+        v_name = vrow[0]
+
+        cursor.execute(
+            """
+            SELECT sku, name, quantity, reorder_level, COALESCE(supplier_name, '')
+            FROM items
+            WHERE UPPER(sku) = UPPER(?) AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (sku_clean, tenant_id, tenant_id),
+        )
+        irow = cursor.fetchone()
+        if not irow:
+            return jsonify({"success": False, "message": f"SKU '{sku_clean}' not found."}), 404
+
+        item_sku, item_name, cur_qty, reorder_lvl, item_supplier = irow
+        cursor.execute(
+            """
+            SELECT 1 FROM goods_receipts
+            WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
+              AND UPPER(sku) = UPPER(?)
+              AND supplier_name = ? COLLATE NOCASE
+            LIMIT 1
+            """,
+            (tenant_id, tenant_id, item_sku, v_name),
+        )
+        supplied_before = cursor.fetchone() is not None
+        if item_supplier.strip().lower() != v_name.strip().lower() and not supplied_before:
+            audit_detail = f"Supplier '{user.get('username')}' attempted dispatch notice for non-assigned SKU {item_sku}"
+            log_system_error("RBACGuard", f"403 Forbidden: {audit_detail}")
+            log_bug_to_db("RBACGuard", "UnauthorizedVendorSKUAccess", 4, audit_detail)
+            return jsonify({"success": False, "message": "Access Denied (403 Forbidden): SKU is not assigned to your vendor account."}), 403
+
+        cur_qty = int(cur_qty)
+        reorder_lvl = int(reorder_lvl)
+        recommended_qty = max(0, (reorder_lvl * 2) - cur_qty) if cur_qty <= reorder_lvl else 0
+
+        raw_dispatch_qty = data.get("dispatch_qty")
+        if raw_dispatch_qty is not None and str(raw_dispatch_qty).strip() != "":
+            try:
+                dispatch_qty = int(raw_dispatch_qty)
+            except (ValueError, TypeError):
+                return jsonify({"success": False, "message": "Dispatch quantity must be a valid integer."}), 400
+        else:
+            dispatch_qty = recommended_qty
+
+        if dispatch_qty <= 0:
+            return jsonify({"success": False, "message": "Dispatch quantity must be greater than 0."}), 400
+
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        log_audit_event(
+            "VendorDispatch",
+            f"[DispatchNotice] Vendor: '{v_name}' | SKU: '{item_sku}' | Item: '{item_name}' | "
+            f"Recommended Dispatch Qty: +{dispatch_qty} units | Timestamp: {ts} | Status: Pending GRN Verification",
+        )
+
+        return jsonify({
+            "success": True,
+            "dispatch_notice": {
+                "vendor_name": v_name,
+                "sku": item_sku,
+                "item_name": item_name,
+                "dispatch_qty": dispatch_qty,
+                "status": "Dispatch Notice Sent",
+                "timestamp": ts,
+            },
+            "message": f"Dispatch notice for +{dispatch_qty} units of {item_sku} sent to Store Inventory Manager for GRN verification.",
+        })
+    finally:
+        conn.close()
+
+
 # =============================================================================
 # ROLE 4: SQC & PARETO ANALYTICS + COMPLIANCE AUDIT EXPORT APIS
 # =============================================================================

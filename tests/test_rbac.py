@@ -857,6 +857,61 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         finally:
             admin.delete(f"/api/inventory/delete/{iso_sku}")
 
+    def test_vendor_dispatch_notice_maker_checker_and_rbac(self):
+        admin = self._login(DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW)
+        manager = self._login(DEFAULT_DEMO_MANAGER, DEFAULT_DEMO_MANAGER_PW)
+        cashier = self._login(DEFAULT_DEMO_CASHIER, DEFAULT_DEMO_CASHIER_PW)
+        auditor = self._login(DEFAULT_DEMO_AUDITOR, DEFAULT_DEMO_AUDITOR_PW)
+        client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
+        vendor = self._login(DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW)
+
+        # 1) HTML check: Send Dispatch Notice button, Replenish Now tooltip, Dispatch Notice Sent session status
+        html = admin.get("/").get_data(as_text=True)
+        for token in (
+            "vs-dispatch-btn",
+            "sendVendorDispatchNotice",
+            "Status indicator — stock below reorder threshold",
+            "Dispatch Notice Sent",
+            "dispatchedSkusSession",
+        ):
+            self.assertIn(token, html)
+
+        # 2) Maker-Checker Check on SKU-1003 (owned by Apex Electronics Ltd, stock=3, reorder=5 -> recommended +7)
+        inv_before = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
+        self.assertIn("SKU-1003", inv_before)
+        orig_qty = inv_before["SKU-1003"]["quantity"]
+
+        res_dispatch = vendor.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1003"})
+        self.assertEqual(res_dispatch.status_code, 200)
+        d_json = res_dispatch.get_json()
+        self.assertTrue(d_json["success"])
+        self.assertEqual(d_json["dispatch_notice"]["status"], "Dispatch Notice Sent")
+        expected_rec = max(0, (inv_before["SKU-1003"]["reorder_level"] * 2) - orig_qty)
+        if expected_rec > 0:
+            self.assertEqual(d_json["dispatch_notice"]["dispatch_qty"], expected_rec)
+            self.assertIn(f"+{expected_rec} units of SKU-1003", d_json["message"])
+
+        # Strict Poka-Yoke: live warehouse stock in items table MUST NOT change after dispatch notice!
+        inv_after = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
+        self.assertEqual(inv_after["SKU-1003"]["quantity"], orig_qty)
+
+        # Dispatch alert logged in Live Audit Console
+        logs_blob = "\n".join(admin.get("/api/logs").get_json()["logs"])
+        self.assertIn("[DispatchNotice]", logs_blob)
+        self.assertIn("SKU-1003", logs_blob)
+        self.assertIn(PRIMARY_VENDOR_NAME, logs_blob)
+
+        # 3) Foreign SKU blocked (SKU-1004 belongs to Secondary Vendor) -> 403 Forbidden
+        res_foreign = vendor.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1004", "dispatch_qty": 10})
+        self.assertEqual(res_foreign.status_code, 403)
+
+        # 4) Unauthorized roles blocked with 403 Forbidden
+        for blocked in (admin, manager, cashier, auditor, client):
+            self.assertEqual(
+                blocked.post("/api/vendor/dispatch-notice", json={"sku": "SKU-1003", "dispatch_qty": 7}).status_code,
+                403,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
