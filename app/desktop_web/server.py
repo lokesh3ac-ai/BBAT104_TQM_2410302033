@@ -31,7 +31,7 @@ from app.bug_tracker import (
     log_system_error,
     log_audit_event,
 )
-from app.database import get_connection, VALID_ROLES
+from app.database import get_connection, init_db, VALID_ROLES
 from app.auth import (
     register_user,
     authenticate_user,
@@ -50,6 +50,12 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
 app.secret_key = "inventory-mgmt-system-secret-key-2026"
+
+# Ensure SQLite schema, migrations, and vendor/customer linkages exist on server startup
+try:
+    init_db()
+except Exception:
+    pass
 
 # Disable verbose logging in production desktop mode
 import logging
@@ -81,6 +87,8 @@ def get_request_user_id():
     if user and user.get("id"):
         if user.get("created_by"):
             return user["created_by"]
+        if user.get("tenant_id"):
+            return user["tenant_id"]
         return user["id"]
     if request.is_json and request.json and "user_id" in request.json:
         try:
@@ -92,6 +100,36 @@ def get_request_user_id():
             return int(request.args.get("user_id"))
         except (ValueError, TypeError):
             pass
+    return None
+
+
+def _resolve_vendor_profile(cursor, user, tenant_id):
+    """
+    Resolves linked vendor profile tuple (vendor_id, vendor_name, contact_person, email, phone, supplied_categories)
+    using login_user_id first, then case-insensitive trimmed vendor_name / store_owner_name match.
+    """
+    uid = user.get("id")
+    candidate_name = (user.get("vendor_name") or user.get("store_owner_name") or "").strip()
+    cursor.execute(
+        """
+        SELECT vendor_id, vendor_name, contact_person, email, phone, supplied_categories
+        FROM vendors
+        WHERE login_user_id = ?
+           OR (
+                LOWER(TRIM(vendor_name)) = LOWER(TRIM(?))
+                AND ? != ''
+                AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+              )
+        ORDER BY (login_user_id = ?) DESC
+        LIMIT 1
+        """,
+        (uid, candidate_name, candidate_name, tenant_id, tenant_id, uid),
+    )
+    vrow = cursor.fetchone()
+    if vrow:
+        return vrow
+    if candidate_name:
+        return (0, candidate_name, user.get("username", "Supplier"), "", "", "General Inventory")
     return None
 
 
@@ -1348,16 +1386,7 @@ def api_vendor_replenishment():
                 },
             })
 
-        cursor.execute(
-            """
-            SELECT vendor_id, vendor_name, contact_person, email, phone, supplied_categories
-            FROM vendors
-            WHERE login_user_id = ?
-            LIMIT 1
-            """,
-            (user["id"],),
-        )
-        vrow = cursor.fetchone()
+        vrow = _resolve_vendor_profile(cursor, user, tenant_id)
         if not vrow:
             return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
 
@@ -1367,16 +1396,18 @@ def api_vendor_replenishment():
             """
             SELECT DISTINCT i.item_id, i.sku, i.name, i.category, i.quantity, i.reorder_level, i.created_at
             FROM items i
-            WHERE i.user_id = ?
+            WHERE (i.user_id = ? OR (? IS NULL AND i.user_id IS NULL))
               AND (
-                i.supplier_name = ? COLLATE NOCASE
-                OR i.sku IN (
-                    SELECT DISTINCT sku FROM goods_receipts WHERE user_id = ? AND supplier_name = ? COLLATE NOCASE
+                LOWER(TRIM(COALESCE(i.supplier_name, ''))) = LOWER(TRIM(?))
+                OR UPPER(TRIM(i.sku)) IN (
+                    SELECT DISTINCT UPPER(TRIM(sku)) FROM goods_receipts
+                    WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
+                      AND LOWER(TRIM(supplier_name)) = LOWER(TRIM(?))
                 )
               )
             ORDER BY (i.quantity <= i.reorder_level) DESC, i.quantity ASC, i.sku ASC
             """,
-            (tenant_id, v_name, tenant_id, v_name),
+            (tenant_id, tenant_id, v_name, tenant_id, tenant_id, v_name),
         )
         rows = cursor.fetchall()
         supplied_items = []
@@ -1449,8 +1480,7 @@ def api_vendor_grns():
                 (tenant_id, tenant_id),
             )
         else:
-            cursor.execute("SELECT vendor_id, vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
-            vrow = cursor.fetchone()
+            vrow = _resolve_vendor_profile(cursor, user, tenant_id)
             if not vrow:
                 return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
             v_name = vrow[1]
@@ -1459,10 +1489,11 @@ def api_vendor_grns():
                 """
                 SELECT grn_id, grn_number, supplier_name, sku, received_qty, unit_cost, inwarded_by, received_at
                 FROM goods_receipts
-                WHERE user_id = ? AND supplier_name = ? COLLATE NOCASE
+                WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
+                  AND LOWER(TRIM(supplier_name)) = LOWER(TRIM(?))
                 ORDER BY grn_id DESC
                 """,
-                (tenant_id, v_name),
+                (tenant_id, tenant_id, v_name),
             )
         rows = cursor.fetchall()
         grns = []
@@ -1513,11 +1544,10 @@ def api_vendor_item_detail(sku):
         cursor = conn.cursor()
         v_name = None
         if role == "Supplier":
-            cursor.execute("SELECT vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
-            vrow = cursor.fetchone()
+            vrow = _resolve_vendor_profile(cursor, user, tenant_id)
             if not vrow:
                 return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
-            v_name = vrow[0]
+            v_name = vrow[1]
 
         cursor.execute(
             """
@@ -1540,8 +1570,8 @@ def api_vendor_item_detail(sku):
                 SELECT grn_number, supplier_name, received_qty, unit_cost, received_at
                 FROM goods_receipts
                 WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
-                  AND UPPER(sku) = UPPER(?)
-                  AND supplier_name = ? COLLATE NOCASE
+                  AND UPPER(TRIM(sku)) = UPPER(TRIM(?))
+                  AND LOWER(TRIM(supplier_name)) = LOWER(TRIM(?))
                 ORDER BY grn_id DESC
                 """,
                 (tenant_id, tenant_id, item_sku, v_name),
@@ -1580,8 +1610,8 @@ def api_vendor_item_detail(sku):
                 SELECT id, dispatched_qty, unit_cost, status, created_at
                 FROM vendor_dispatches
                 WHERE (store_owner_id = ? OR (? IS NULL AND store_owner_id IS NULL))
-                  AND UPPER(sku_code) = UPPER(?)
-                  AND vendor_name = ? COLLATE NOCASE
+                  AND UPPER(TRIM(sku_code)) = UPPER(TRIM(?))
+                  AND LOWER(TRIM(vendor_name)) = LOWER(TRIM(?))
                   AND status = 'Pending'
                 ORDER BY id DESC LIMIT 1
                 """,
@@ -1654,11 +1684,10 @@ def api_vendor_grn_detail(grn_number):
         cursor = conn.cursor()
         v_name = None
         if role == "Supplier":
-            cursor.execute("SELECT vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
-            vrow = cursor.fetchone()
+            vrow = _resolve_vendor_profile(cursor, user, tenant_id)
             if not vrow:
                 return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
-            v_name = vrow[0]
+            v_name = vrow[1]
 
         cursor.execute(
             """
@@ -1721,17 +1750,16 @@ def api_vendor_dispatch_notice():
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT vendor_name FROM vendors WHERE login_user_id = ? LIMIT 1", (user["id"],))
-        vrow = cursor.fetchone()
+        vrow = _resolve_vendor_profile(cursor, user, tenant_id)
         if not vrow:
             return jsonify({"success": False, "message": "Vendor profile not linked to this account."}), 404
-        v_name = vrow[0]
+        v_name = vrow[1]
 
         cursor.execute(
             """
             SELECT sku, name, quantity, reorder_level, COALESCE(supplier_name, '')
             FROM items
-            WHERE UPPER(sku) = UPPER(?) AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            WHERE UPPER(TRIM(sku)) = UPPER(TRIM(?)) AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
             LIMIT 1
             """,
             (sku_clean, tenant_id, tenant_id),
@@ -1745,8 +1773,8 @@ def api_vendor_dispatch_notice():
             """
             SELECT unit_cost FROM goods_receipts
             WHERE (user_id = ? OR (? IS NULL AND user_id IS NULL))
-              AND UPPER(sku) = UPPER(?)
-              AND supplier_name = ? COLLATE NOCASE
+              AND UPPER(TRIM(sku)) = UPPER(TRIM(?))
+              AND LOWER(TRIM(supplier_name)) = LOWER(TRIM(?))
             ORDER BY grn_id DESC LIMIT 1
             """,
             (tenant_id, tenant_id, item_sku, v_name),

@@ -10,11 +10,13 @@ TEST_DB = os.path.join(os.path.dirname(__file__), "test_isolation_temp.db")
 class TestUserDataIsolation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._orig_db = db_mod.DB_PATH
         db_mod.DB_PATH = TEST_DB
         db_mod.init_db()
 
     @classmethod
     def tearDownClass(cls):
+        db_mod.DB_PATH = cls._orig_db
         if os.path.exists(TEST_DB):
             try:
                 os.remove(TEST_DB)

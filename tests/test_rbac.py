@@ -975,6 +975,61 @@ class TestRoleBasedAccessControl(unittest.TestCase):
                 conn.close()
             admin.delete(f"/api/inventory/delete/{loop_sku}")
 
+    def test_vendor1_binding_trimmed_matching_and_portal_population(self):
+        admin = self._login(DEFAULT_DEMO_ADMIN, DEFAULT_DEMO_ADMIN_PW)
+        vendor = self._login(DEFAULT_DEMO_VENDOR, DEFAULT_DEMO_VENDOR_PW)
+        client = self._login(DEFAULT_DEMO_CLIENT, DEFAULT_DEMO_CLIENT_PW)
+        auditor = self._login(DEFAULT_DEMO_AUDITOR, DEFAULT_DEMO_AUDITOR_PW)
+
+        # 1) Vendor Portal immediate population (no 500 error, non-empty Apex Electronics Ltd)
+        rep_res = vendor.get("/api/vendor/replenishment")
+        self.assertEqual(rep_res.status_code, 200)
+        rep = rep_res.get_json()
+        self.assertEqual(rep["vendor"]["vendor_name"], PRIMARY_VENDOR_NAME)
+        self.assertGreaterEqual(rep["counts"]["total_supplied"], 5)
+        self.assertGreaterEqual(rep["counts"]["alerts_count"], 1)
+
+        supplied_skus = {it["sku"] for it in rep["supplied_items"]}
+        for expected_sku in ("SKU-1002", "SKU-1003", "SKU-1006", "SKU-1009"):
+            self.assertIn(expected_sku, supplied_skus)
+
+        grn_res = vendor.get("/api/vendor/grns")
+        self.assertEqual(grn_res.status_code, 200)
+        grn_json = grn_res.get_json()
+        self.assertEqual(grn_json["vendor_name"], PRIMARY_VENDOR_NAME)
+        self.assertGreaterEqual(grn_json["summary"]["total_grns"], 2)
+
+        # 2) Case-insensitive & whitespace-trimmed supplier matching
+        trim_sku = f"SKU-TR{uuid.uuid4().hex[:5].upper()}"
+        add_trim = admin.post("/api/inventory/add", json={
+            "sku": trim_sku,
+            "name": f"Trim Match Item {trim_sku}",
+            "category": "Electronics",
+            "quantity": 2,
+            "unit_price": 400.0,
+            "reorder_level": 5,
+            "supplier_name": "  apex electronics ltd  ",
+        })
+        self.assertEqual(add_trim.status_code, 200)
+        try:
+            rep2 = vendor.get("/api/vendor/replenishment").get_json()
+            self.assertTrue(any(it["sku"] == trim_sku for it in rep2["supplied_items"]))
+            self.assertTrue(any(it["sku"] == trim_sku for it in rep2["low_stock_alerts"]))
+        finally:
+            admin.delete(f"/api/inventory/delete/{trim_sku}")
+
+        # 3) Client Portal & TQM Auditor also resolve MEGA MART store records cleanly
+        c_cat = client.get("/api/customer/catalog")
+        self.assertEqual(c_cat.status_code, 200)
+        self.assertGreater(len(c_cat.get_json()["catalog"]), 0)
+        c_inv = client.get("/api/customer/invoices")
+        self.assertEqual(c_inv.status_code, 200)
+        self.assertGreater(len(c_inv.get_json()["invoices"]), 0)
+
+        a_bugs = auditor.get("/api/bugs")
+        self.assertEqual(a_bugs.status_code, 200)
+        self.assertGreater(len(a_bugs.get_json()["bugs"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

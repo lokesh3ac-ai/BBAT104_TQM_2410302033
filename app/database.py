@@ -434,10 +434,33 @@ def init_db():
                 """
                 UPDATE items
                 SET supplier_name = ?
-                WHERE user_id = ? AND sku = ? AND (supplier_name IS NULL OR supplier_name = '')
+                WHERE user_id = ? AND sku = ? AND COALESCE(TRIM(supplier_name), '') = ''
                 """,
                 (sup_name, demo_admin_id, sku),
             )
+
+    # Backfill blank item supplier_name from confirmed Goods Receipt Notes (e.g. SKU-MGR01, SKU-8E9E)
+    cursor.execute(
+        """
+        UPDATE items
+        SET supplier_name = (
+            SELECT g.supplier_name
+            FROM goods_receipts g
+            WHERE UPPER(TRIM(g.sku)) = UPPER(TRIM(items.sku))
+              AND (g.user_id = items.user_id OR (g.user_id IS NULL AND items.user_id IS NULL))
+              AND COALESCE(TRIM(g.supplier_name), '') != ''
+            ORDER BY g.grn_id DESC
+            LIMIT 1
+        )
+        WHERE COALESCE(TRIM(supplier_name), '') = ''
+          AND EXISTS (
+              SELECT 1 FROM goods_receipts g
+              WHERE UPPER(TRIM(g.sku)) = UPPER(TRIM(items.sku))
+                AND (g.user_id = items.user_id OR (g.user_id IS NULL AND items.user_id IS NULL))
+                AND COALESCE(TRIM(g.supplier_name), '') != ''
+          )
+        """
+    )
 
     # Seed initial B2B invoices for client1 (and a separate retail invoice for isolation check) if none exist for client1
     cursor.execute("SELECT COUNT(*) FROM sales WHERE customer_id = ?", (demo_customer_id,))

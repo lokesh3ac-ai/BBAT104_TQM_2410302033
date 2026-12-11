@@ -4719,8 +4719,8 @@
           fetch('/api/vendor/replenishment'),
           fetch('/api/vendor/grns')
         ]);
-        const repData = await repRes.json();
-        const grnData = await grnRes.json();
+        const repData = repRes.ok ? await repRes.json().catch(() => ({ success: false })) : { success: false };
+        const grnData = grnRes.ok ? await grnRes.json().catch(() => ({ success: false })) : { success: false };
 
         if (repData.success && repData.vendor) {
           const v = repData.vendor;

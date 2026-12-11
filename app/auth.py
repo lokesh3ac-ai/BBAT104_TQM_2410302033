@@ -26,15 +26,29 @@ def validate_password_complexity(password: str) -> tuple[bool, str]:
 def _enrich_user_dict(cursor, row):
     """Builds user profile dict including tenant_id and linked Customer/Vendor context."""
     u_id, u_name, s_name, s_owner, role, is_active, created_by, created_at = row
+    effective_role = role or DEFAULT_ROLE
     tenant_id = created_by if created_by is not None else u_id
+    if created_by is None and effective_role != DEFAULT_ROLE and (s_name or "").strip():
+        cursor.execute(
+            """
+            SELECT id FROM users
+            WHERE role = 'Store Administrator' AND LOWER(TRIM(store_name)) = LOWER(TRIM(?))
+            ORDER BY id ASC LIMIT 1
+            """,
+            (s_name,),
+        )
+        parent_row = cursor.fetchone()
+        if parent_row:
+            tenant_id = parent_row[0]
+
     user_dict = {
         "id": u_id,
         "username": u_name,
         "store_name": s_name or "",
         "store_owner_name": s_owner or "",
-        "role": role or DEFAULT_ROLE,
+        "role": effective_role,
         "is_active": is_active,
-        "created_by": created_by,
+        "created_by": created_by if created_by is not None else (tenant_id if effective_role != DEFAULT_ROLE and tenant_id != u_id else None),
         "tenant_id": tenant_id,
         "store_owner_id": tenant_id,
         "created_at": created_at,
@@ -46,9 +60,11 @@ def _enrich_user_dict(cursor, row):
             SELECT customer_id, name, company_name, credit_limit, outstanding_balance
             FROM customers
             WHERE login_user_id = ?
+               OR (LOWER(TRIM(name)) = LOWER(TRIM(?)) AND ? != '')
+            ORDER BY (login_user_id = ?) DESC
             LIMIT 1
             """,
-            (u_id,),
+            (u_id, s_owner or "", (s_owner or "").strip(), u_id),
         )
         crow = cursor.fetchone()
         if crow:
@@ -63,9 +79,11 @@ def _enrich_user_dict(cursor, row):
             SELECT vendor_id, vendor_name, contact_person, supplied_categories
             FROM vendors
             WHERE login_user_id = ?
+               OR (LOWER(TRIM(vendor_name)) = LOWER(TRIM(?)) AND ? != '')
+            ORDER BY (login_user_id = ?) DESC
             LIMIT 1
             """,
-            (u_id,),
+            (u_id, s_owner or "", (s_owner or "").strip(), u_id),
         )
         vrow = cursor.fetchone()
         if vrow:
