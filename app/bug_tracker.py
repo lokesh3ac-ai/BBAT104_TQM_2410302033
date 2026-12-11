@@ -1,5 +1,6 @@
 import logging
 import os
+from datetime import datetime
 from app.database import get_connection
 
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "logs")
@@ -17,6 +18,16 @@ logger = logging.getLogger("InventoryApp")
 def log_system_error(module_name: str, error_message: str):
     """Writes error stack to file logger."""
     logger.error(f"[{module_name}] {error_message}")
+
+
+def log_audit_event(module_name: str, message: str):
+    """Writes an informational [INFO] audit event directly to the Live Audit Console log stream."""
+    try:
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S,%f")[:-3]
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"{ts} [INFO] Module:InventoryApp - [{module_name}] {message}\n")
+    except Exception:
+        pass
 
 def log_bug_to_db(module_name: str, defect_type: str, severity: int, description: str):
     """Inserts defect directly into Q09 Bug Tracker table."""

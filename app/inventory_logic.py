@@ -1,6 +1,6 @@
 import re
 from app.database import get_connection
-from app.bug_tracker import log_bug_to_db, log_system_error
+from app.bug_tracker import log_bug_to_db, log_system_error, log_audit_event
 
 
 def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_price: str, reorder_level: str = "5"):
@@ -50,8 +50,29 @@ def validate_item_data(sku: str, name: str, category: str, quantity: str, unit_p
     return sku, name, category, qty, price, reorder
 
 
-def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_id=None, supplier_name=""):
-    """Adds a new inventory item inside an atomic SQLite transaction with user scoping."""
+def add_or_merge_item(
+    sku,
+    name,
+    category,
+    quantity,
+    unit_price,
+    reorder_level="5",
+    user_id=None,
+    supplier_name="",
+    confirm_merge=True,
+    update_pricing=False,
+    actor_username="",
+):
+    """
+    Poka-Yoke Catalog Deduplication & Smart Stock Merging:
+    - Scenario A (Case-insensitive, whitespace-trimmed name match for store):
+      If confirm_merge is False, returns requires_confirmation=True with existing item details.
+      If confirm_merge is True, atomically increments existing stock (existing_qty + qty),
+      updates price/reorder ONLY when update_pricing=True, and logs merge in system_errors.log.
+    - Scenario B (Different name, duplicate SKU):
+      Blocks entry with Duplicate SKU warning and logs defect in bug_reports.
+    - Otherwise inserts a brand-new item atomically.
+    """
     conn = None
     try:
         v_sku, v_name, v_cat, v_qty, v_price, v_reorder = validate_item_data(
@@ -61,6 +82,119 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
         conn = get_connection()
         cursor = conn.cursor()
         cursor.execute("BEGIN IMMEDIATE;")
+
+        # 1. Scenario A: Case-insensitive & whitespace-trimmed Item Name deduplication check
+        cursor.execute(
+            """
+            SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, '')
+            FROM items
+            WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
+              AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (v_name, user_id, user_id),
+        )
+        name_row = cursor.fetchone()
+        if name_row:
+            ex_id, ex_sku, ex_name, ex_cat, ex_qty, ex_price, ex_reorder, ex_sup = name_row
+            if confirm_merge is False:
+                conn.rollback()
+                return {
+                    "success": False,
+                    "requires_confirmation": True,
+                    "conflict_type": "duplicate_name",
+                    "message": (
+                        f"Item '{ex_name}' ({ex_sku}) already exists in your catalog. "
+                        f"Do you want to add +{v_qty} units to its existing stock?"
+                    ),
+                    "existing_item": {
+                        "id": ex_id,
+                        "sku": ex_sku,
+                        "name": ex_name,
+                        "category": ex_cat,
+                        "quantity": ex_qty,
+                        "unit_price": ex_price,
+                        "reorder_level": ex_reorder,
+                        "added_qty": v_qty,
+                        "new_qty": ex_qty + v_qty,
+                        "requested_price": v_price,
+                        "requested_reorder": v_reorder,
+                    },
+                }
+
+            new_qty = ex_qty + v_qty
+            final_price = v_price if update_pricing else ex_price
+            final_reorder = v_reorder if update_pricing else ex_reorder
+            final_supplier = ex_sup if ex_sup else v_supplier
+
+            cursor.execute(
+                """
+                UPDATE items
+                SET quantity = ?, unit_price = ?, reorder_level = ?, supplier_name = ?
+                WHERE item_id = ?
+                """,
+                (new_qty, final_price, final_reorder, final_supplier, ex_id),
+            )
+            conn.commit()
+
+            actor = actor_username or "System"
+            pricing_note = (
+                f"price=₹{final_price:.2f}, reorder={final_reorder}"
+                if update_pricing
+                else "pricing unchanged"
+            )
+            log_audit_event(
+                "StockMerge",
+                f"Merged +{v_qty} units into '{ex_name}' ({ex_sku}) by '{actor}': "
+                f"stock {ex_qty} -> {new_qty} ({pricing_note}).",
+            )
+            return {
+                "success": True,
+                "merged": True,
+                "sku": ex_sku,
+                "message": (
+                    f"Stock merged into existing item '{ex_name}' ({ex_sku}): "
+                    f"+{v_qty} units added (New Stock: {new_qty})."
+                ),
+                "item": {
+                    "id": ex_id,
+                    "sku": ex_sku,
+                    "name": ex_name,
+                    "category": ex_cat,
+                    "quantity": new_qty,
+                    "unit_price": final_price,
+                    "reorder_level": final_reorder,
+                    "total_value": round(new_qty * final_price, 2),
+                },
+            }
+
+        # 2. Scenario B: Different name, duplicate SKU check
+        cursor.execute(
+            """
+            SELECT item_id, sku, name
+            FROM items
+            WHERE UPPER(TRIM(sku)) = UPPER(TRIM(?))
+              AND (user_id = ? OR (? IS NULL AND user_id IS NULL))
+            LIMIT 1
+            """,
+            (v_sku, user_id, user_id),
+        )
+        sku_row = cursor.fetchone()
+        if sku_row:
+            conn.rollback()
+            msg = (
+                f"Duplicate SKU Code detected: SKU '{sku_row[1]}' already exists "
+                f"for item '{sku_row[2]}'."
+            )
+            log_system_error("InventoryLogic", msg)
+            log_bug_to_db("InventoryCRUD", "DuplicateSKU", 4, f"Attempted '{v_name}' under existing SKU '{v_sku}': {msg}")
+            return {
+                "success": False,
+                "duplicate_sku": True,
+                "message": msg,
+            }
+
+        # 3. Unique item: Insert new record atomically
         cursor.execute(
             """
             INSERT INTO items (user_id, sku, name, category, quantity, unit_price, reorder_level, supplier_name)
@@ -68,8 +202,28 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
             """,
             (user_id, v_sku, v_name, v_cat, v_qty, v_price, v_reorder, v_supplier),
         )
+        new_id = cursor.lastrowid
         conn.commit()
-        return True, "Item added successfully."
+        log_audit_event(
+            "InventoryAdd",
+            f"Added verified item '{v_name}' ({v_sku}) by '{actor_username or 'System'}': qty={v_qty}, price=₹{v_price:.2f}.",
+        )
+        return {
+            "success": True,
+            "merged": False,
+            "sku": v_sku,
+            "message": "Item added successfully.",
+            "item": {
+                "id": new_id,
+                "sku": v_sku,
+                "name": v_name,
+                "category": v_cat,
+                "quantity": v_qty,
+                "unit_price": v_price,
+                "reorder_level": v_reorder,
+                "total_value": round(v_qty * v_price, 2),
+            },
+        }
     except ValueError as ve:
         if conn:
             try:
@@ -80,7 +234,7 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
                 pass
         log_system_error("Validation", str(ve))
         log_bug_to_db("ValidationModule", "ValidationFailure", 2, f"Failed entry for SKU '{sku}': {ve}")
-        return False, str(ve)
+        return {"success": False, "message": str(ve)}
     except Exception as e:
         if conn:
             try:
@@ -91,7 +245,7 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
                 pass
         error_msg = str(e)
         if "UNIQUE constraint failed" in error_msg:
-            msg = f"Item with SKU '{sku}' already exists."
+            msg = f"Duplicate SKU Code detected: Item with SKU '{sku}' already exists."
             defect_type = "DuplicateSKU"
         else:
             msg = f"Database operation failed: {error_msg}"
@@ -99,7 +253,7 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
 
         log_system_error("InventoryLogic", error_msg)
         log_bug_to_db("InventoryCRUD", defect_type, 4, f"SKU: {sku} | Error: {error_msg}")
-        return False, msg
+        return {"success": False, "message": msg}
     finally:
         if conn:
             try:
@@ -108,20 +262,37 @@ def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_
                 pass
 
 
+def add_item(sku, name, category, quantity, unit_price, reorder_level="5", user_id=None, supplier_name=""):
+    """Adds a new inventory item or merges stock on duplicate item name, returning (success, message)."""
+    result = add_or_merge_item(
+        sku,
+        name,
+        category,
+        quantity,
+        unit_price,
+        reorder_level=reorder_level,
+        user_id=user_id,
+        supplier_name=supplier_name,
+        confirm_merge=True,
+        update_pricing=False,
+    )
+    return bool(result.get("success")), result.get("message", "Operation failed.")
+
+
 def get_all_items(user_id=None):
-    """Fetches inventory items scoped to user_id, or all items if user_id is None."""
+    """Fetches inventory items scoped to user_id, ordered consistently by SKU Code ascending."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         if user_id is not None:
             cursor.execute(
-                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at FROM items WHERE user_id = ? ORDER BY item_id DESC",
+                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at FROM items WHERE user_id = ? ORDER BY sku ASC, item_id ASC",
                 (user_id,),
             )
         else:
             cursor.execute(
-                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at FROM items ORDER BY item_id DESC"
+                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, created_at FROM items ORDER BY sku ASC, item_id ASC"
             )
         rows = cursor.fetchall()
         return rows
@@ -137,19 +308,19 @@ def get_all_items(user_id=None):
 
 
 def get_all_items_extended(user_id=None):
-    """Fetches inventory items including supplier_name, scoped to user_id."""
+    """Fetches inventory items including supplier_name, ordered consistently by SKU Code ascending."""
     conn = None
     try:
         conn = get_connection()
         cursor = conn.cursor()
         if user_id is not None:
             cursor.execute(
-                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, ''), created_at FROM items WHERE user_id = ? ORDER BY item_id DESC",
+                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, ''), created_at FROM items WHERE user_id = ? ORDER BY sku ASC, item_id ASC",
                 (user_id,),
             )
         else:
             cursor.execute(
-                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, ''), created_at FROM items ORDER BY item_id DESC"
+                "SELECT item_id, sku, name, category, quantity, unit_price, reorder_level, COALESCE(supplier_name, ''), created_at FROM items ORDER BY sku ASC, item_id ASC"
             )
         rows = cursor.fetchall()
         return rows

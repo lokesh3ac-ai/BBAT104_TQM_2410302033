@@ -68,5 +68,63 @@ class TestInventoryQualityControls(unittest.TestCase):
         self.assertFalse(success)
         self.assertIn("insufficient stock", msg.lower())
 
+    # Test 7: Case-insensitive & whitespace-trimmed name deduplication merges stock without changing price unless confirmed
+    def test_duplicate_name_case_insensitive_merge_without_price_overwrite(self):
+        inv_logic.add_item("SKU-2001", "Mechanical RGB Keyboard", "Peripherals", "10", "3499.0", "5")
+        res = inv_logic.add_or_merge_item(
+            "SKU-9999",
+            "  mechanical rgb keyboard  ",
+            "Peripherals",
+            "6",
+            "4500.0",
+            "12",
+            confirm_merge=True,
+            update_pricing=False,
+        )
+        self.assertTrue(res["success"])
+        self.assertTrue(res["merged"])
+        self.assertEqual(res["sku"], "SKU-2001")
+        items = inv_logic.get_all_items()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0][4], 16)
+        self.assertEqual(items[0][5], 3499.0)
+        self.assertEqual(items[0][6], 5)
+
+    # Test 8: Confirmation gate (confirm_merge=False) & explicit pricing update (update_pricing=True)
+    def test_duplicate_name_confirmation_gate_and_explicit_pricing_update(self):
+        inv_logic.add_item("SKU-2002", "USB-C Dock", "Accessories", "5", "1500.0", "3")
+        res_gate = inv_logic.add_or_merge_item(
+            "SKU-2002", "usb-c dock", "Accessories", "5", "1750.0", "4", confirm_merge=False
+        )
+        self.assertFalse(res_gate["success"])
+        self.assertTrue(res_gate["requires_confirmation"])
+        self.assertEqual(res_gate["existing_item"]["quantity"], 5)
+
+        res_merge = inv_logic.add_or_merge_item(
+            "SKU-2002",
+            "usb-c dock",
+            "Accessories",
+            "5",
+            "1750.0",
+            "4",
+            confirm_merge=True,
+            update_pricing=True,
+        )
+        self.assertTrue(res_merge["success"])
+        self.assertTrue(res_merge["merged"])
+        items = inv_logic.get_all_items()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0][4], 10)
+        self.assertEqual(items[0][5], 1750.0)
+        self.assertEqual(items[0][6], 4)
+
+    # Test 9: Consistent SKU ascending order
+    def test_ordered_by_sku_ascending(self):
+        inv_logic.add_item("SKU-3010", "Item Ten", "Cat", "1", "100", "1")
+        inv_logic.add_item("SKU-3002", "Item Two", "Cat", "1", "100", "1")
+        inv_logic.add_item("SKU-3005", "Item Five", "Cat", "1", "100", "1")
+        skus = [it[1] for it in inv_logic.get_all_items()]
+        self.assertEqual(skus, ["SKU-3002", "SKU-3005", "SKU-3010"])
+
 if __name__ == "__main__":
     unittest.main()

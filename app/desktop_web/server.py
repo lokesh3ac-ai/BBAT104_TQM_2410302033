@@ -9,6 +9,7 @@ from flask import Flask, render_template, request, jsonify, Response, send_file,
 
 from app.inventory_logic import (
     add_item,
+    add_or_merge_item,
     update_stock,
     delete_item,
     update_item_details,
@@ -340,12 +341,28 @@ def api_add_item():
     unit_price = data.get("unit_price", "0")
     reorder_level = data.get("reorder_level", "5")
     supplier_name = data.get("supplier_name", "")
+    confirm_merge = data.get("confirm_merge", True)
+    update_pricing = bool(data.get("update_pricing", False))
     user_id = get_request_user_id()
+    user = get_current_user()
+    actor_username = user.get("username", "") if user else ""
 
-    success, msg = add_item(
-        sku, name, category, quantity, unit_price, reorder_level, user_id=user_id, supplier_name=supplier_name
+    result = add_or_merge_item(
+        sku,
+        name,
+        category,
+        quantity,
+        unit_price,
+        reorder_level,
+        user_id=user_id,
+        supplier_name=supplier_name,
+        confirm_merge=confirm_merge,
+        update_pricing=update_pricing,
+        actor_username=actor_username,
     )
-    return jsonify({"success": success, "message": msg}), (200 if success else 400)
+    if result.get("requires_confirmation"):
+        return jsonify(result), 409
+    return jsonify(result), (200 if result.get("success") else 400)
 
 
 @app.route("/api/inventory/stock", methods=["POST"])

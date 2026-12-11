@@ -537,7 +537,9 @@
               <table class="w-full text-left text-xs border-collapse">
                 <thead class="bg-slate-50 dark:bg-slate-800/80 sticky top-0 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold uppercase tracking-wider">
                   <tr>
-                    <th class="py-3 px-4">SKU Code</th>
+                    <th onclick="toggleInventorySkuSort()" class="py-3 px-4 cursor-pointer hover:text-emerald-600 transition select-none" title="Click to toggle SKU sort order">
+                      SKU Code <span id="sku-sort-indicator" class="font-mono text-emerald-600">↑</span>
+                    </th>
                     <th class="py-3 px-4">Item Name</th>
                     <th class="py-3 px-4">Category</th>
                     <th class="py-3 px-4 text-center">Stock Level</th>
@@ -1351,8 +1353,9 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Item Name (min 2 chars):</label>
-          <input type="text" id="add-name" placeholder="e.g. Wireless Ergonomic Mouse" required 
+          <input type="text" id="add-name" oninput="checkNameLive()" placeholder="e.g. Wireless Ergonomic Mouse" required 
             class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500">
+          <div id="name-feedback" class="hidden text-[10px] text-amber-600 mt-1 font-mono font-semibold"></div>
         </div>
 
         <div>
@@ -1393,6 +1396,52 @@
           <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm shadow-emerald-600/30">Verify & Add Item</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 2B. POKA-YOKE STOCK MERGE CONFIRMATION MODAL -->
+  <div id="mergeConfirmModal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-amber-300 dark:border-amber-800 p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center space-x-3 text-amber-600 dark:text-amber-400">
+        <div class="p-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/60">
+          <i data-lucide="git-merge" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-slate-900 dark:text-white">Duplicate Item Detected • Smart Stock Merge</h3>
+          <p class="text-[11px] text-slate-500">Poka-Yoke Catalog Deduplication Gate</p>
+        </div>
+      </div>
+
+      <p id="merge-confirm-message" class="text-xs text-slate-700 dark:text-slate-300 leading-relaxed bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-xl p-3 font-medium">
+        Item already exists in your catalog. Do you want to add stock to the existing item?
+      </p>
+
+      <div class="grid grid-cols-3 gap-2 text-xs text-center">
+        <div class="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+          <div class="text-[10px] text-slate-400">Existing Stock</div>
+          <div id="merge-existing-qty" class="font-mono font-bold text-slate-800 dark:text-white mt-0.5">0</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
+          <div class="text-[10px] text-emerald-600">Adding Qty</div>
+          <div id="merge-added-qty" class="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">+0</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800">
+          <div class="text-[10px] text-blue-600">Merged Total</div>
+          <div id="merge-new-qty" class="font-mono font-bold text-blue-700 dark:text-blue-400 mt-0.5">0</div>
+        </div>
+      </div>
+
+      <label class="flex items-start space-x-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+        <input type="checkbox" id="merge-update-pricing" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+        <span id="merge-pricing-label">Also update Unit Price & Reorder Limit to the new values</span>
+      </label>
+
+      <div class="flex items-center justify-end space-x-2 pt-1">
+        <button type="button" onclick="cancelStockMerge()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium">Cancel</button>
+        <button type="button" onclick="confirmStockMerge()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm shadow-emerald-600/30">
+          Confirm & Merge Stock
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1659,6 +1708,9 @@
     let customersDirectory = [];
     let vendorsDirectory = [];
     let activeStockStatusFilter = 'ALL';
+    let inventorySortDir = 'asc';
+    let lastHighlightedSku = null;
+    let pendingMergePayload = null;
     let currentUser = null;
     let selectedDetailItem = null;
 
@@ -2625,6 +2677,13 @@
       filterInventoryTable();
     }
 
+    function toggleInventorySkuSort() {
+      inventorySortDir = inventorySortDir === 'asc' ? 'desc' : 'asc';
+      const ind = document.getElementById('sku-sort-indicator');
+      if (ind) ind.textContent = inventorySortDir === 'asc' ? '↑' : '↓';
+      filterInventoryTable();
+    }
+
     function filterInventoryTable() {
       const search = (document.getElementById('inv-search').value || '').toLowerCase();
       const cat = document.getElementById('inv-cat-filter').value;
@@ -2656,16 +2715,21 @@
         return;
       }
 
-      const filtered = inventoryData.filter(item => {
-        const matchSearch = item.sku.toLowerCase().includes(search) || item.name.toLowerCase().includes(search) || item.category.toLowerCase().includes(search);
-        const matchCat = cat === 'ALL' || item.category === cat;
-        let matchStatus = true;
-        if (activeStockStatusFilter === 'LOW') matchStatus = item.status === 'Low Stock';
-        else if (activeStockStatusFilter === 'HEALTHY') matchStatus = item.status === 'Healthy';
-        else if (activeStockStatusFilter === 'OUT') matchStatus = item.status === 'Out of Stock';
+      const filtered = inventoryData
+        .filter(item => {
+          const matchSearch = item.sku.toLowerCase().includes(search) || item.name.toLowerCase().includes(search) || item.category.toLowerCase().includes(search);
+          const matchCat = cat === 'ALL' || item.category === cat;
+          let matchStatus = true;
+          if (activeStockStatusFilter === 'LOW') matchStatus = item.status === 'Low Stock';
+          else if (activeStockStatusFilter === 'HEALTHY') matchStatus = item.status === 'Healthy';
+          else if (activeStockStatusFilter === 'OUT') matchStatus = item.status === 'Out of Stock';
 
-        return matchSearch && matchCat && matchStatus;
-      });
+          return matchSearch && matchCat && matchStatus;
+        })
+        .sort((a, b) => {
+          const cmp = a.sku.localeCompare(b.sku, undefined, { numeric: true, sensitivity: 'base' });
+          return inventorySortDir === 'asc' ? cmp : -cmp;
+        });
 
       if (filtered.length === 0) {
         tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-xs text-slate-400">No items match your filter criteria.</td></tr>`;
@@ -2674,7 +2738,10 @@
 
       filtered.forEach(item => {
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition cursor-pointer group';
+        const isHighlighted = lastHighlightedSku && item.sku === lastHighlightedSku;
+        tr.className = isHighlighted
+          ? 'bg-emerald-50/90 dark:bg-emerald-950/50 transition cursor-pointer group'
+          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 transition cursor-pointer group';
         tr.onclick = () => openItemDetailDrawer(item.sku);
 
         const statusBadge = item.badge === 'danger' 
@@ -3212,12 +3279,57 @@
         fb.textContent = "Format: 'SKU-XXXX' (3-8 alphanumeric)";
         fb.className = "text-[10px] text-slate-400 mt-1 font-mono";
       } else if (regex.test(v)) {
-        fb.textContent = "🟢 Poka-Yoke Verified: Valid SKU pattern";
-        fb.className = "text-[10px] text-emerald-600 mt-1 font-mono font-bold";
+        const existingSku = inventoryData.find(i => i.sku.toUpperCase() === v.toUpperCase());
+        if (existingSku) {
+          fb.textContent = `⚠️ SKU '${existingSku.sku}' is assigned to '${existingSku.name}'`;
+          fb.className = "text-[10px] text-amber-600 mt-1 font-mono font-bold";
+        } else {
+          fb.textContent = "🟢 Poka-Yoke Verified: Valid SKU pattern";
+          fb.className = "text-[10px] text-emerald-600 mt-1 font-mono font-bold";
+        }
       } else {
         fb.textContent = "🔴 Poka-Yoke Violation: Must match 'SKU-XXXX' (e.g. SKU-101)";
         fb.className = "text-[10px] text-rose-600 mt-1 font-mono font-bold";
       }
+    }
+
+    function checkNameLive() {
+      const nameVal = (document.getElementById('add-name')?.value || '').trim().toLowerCase();
+      const nf = document.getElementById('name-feedback');
+      if (!nf) return;
+      if (!nameVal) {
+        nf.classList.add('hidden');
+        return;
+      }
+      const match = inventoryData.find(i => i.name.trim().toLowerCase() === nameVal);
+      if (match) {
+        nf.textContent = `⚡ Existing catalog item '${match.name}' (${match.sku}, Stock: ${match.quantity}) — submitting will merge stock.`;
+        nf.classList.remove('hidden');
+      } else {
+        nf.classList.add('hidden');
+      }
+    }
+
+    function clearAddItemForm() {
+      document.getElementById('add-sku').value = '';
+      document.getElementById('add-name').value = '';
+      document.getElementById('add-cat').value = '';
+      document.getElementById('add-qty').value = '';
+      document.getElementById('add-price').value = '';
+      document.getElementById('add-reorder').value = '5';
+      if (document.getElementById('add-supplier')) document.getElementById('add-supplier').value = '';
+      const nf = document.getElementById('name-feedback');
+      if (nf) nf.classList.add('hidden');
+      checkSkuLive();
+    }
+
+    function flashMergedRow(sku) {
+      lastHighlightedSku = sku;
+      filterInventoryTable();
+      setTimeout(() => {
+        lastHighlightedSku = null;
+        filterInventoryTable();
+      }, 2000);
     }
 
     async function handleAddItem(e) {
@@ -3230,6 +3342,7 @@
         unit_price: document.getElementById('add-price').value,
         reorder_level: document.getElementById('add-reorder').value,
         supplier_name: (document.getElementById('add-supplier')?.value || '').trim(),
+        confirm_merge: false,
         user_id: currentUser ? currentUser.id : null
       };
 
@@ -3240,22 +3353,74 @@
           body: JSON.stringify(payload)
         });
         const data = await res.json();
+
+        if (res.status === 409 && data.requires_confirmation && data.existing_item) {
+          pendingMergePayload = payload;
+          const ex = data.existing_item;
+          document.getElementById('merge-confirm-message').textContent = data.message;
+          document.getElementById('merge-existing-qty').textContent = ex.quantity;
+          document.getElementById('merge-added-qty').textContent = `+${ex.added_qty}`;
+          document.getElementById('merge-new-qty').textContent = ex.new_qty;
+          const chk = document.getElementById('merge-update-pricing');
+          if (chk) chk.checked = false;
+          document.getElementById('merge-pricing-label').textContent =
+            `Also update Unit Price (₹${ex.unit_price.toFixed(2)} → ₹${Number(ex.requested_price).toFixed(2)}) and Reorder Limit (${ex.reorder_level} → ${ex.requested_reorder})`;
+          openModal('mergeConfirmModal');
+          lucide.createIcons();
+          return;
+        }
+
         if (data.success) {
-          showToast(`Item ${payload.sku} added & verified!`, 'success');
+          showToast(data.message || `Item ${payload.sku} added & verified!`, 'success');
           closeModal('addModal');
-          document.getElementById('add-sku').value = '';
-          document.getElementById('add-name').value = '';
-          document.getElementById('add-cat').value = '';
-          document.getElementById('add-qty').value = '';
-          document.getElementById('add-price').value = '';
-          if (document.getElementById('add-supplier')) document.getElementById('add-supplier').value = '';
+          clearAddItemForm();
           await refreshAll();
+          if (data.sku) flashMergedRow(data.sku);
         } else {
           showToast(`Poka-Yoke Rejection: ${data.message}`, 'error');
           await refreshAll();
         }
       } catch (err) {
         showToast('Network error adding item', 'error');
+      }
+    }
+
+    function cancelStockMerge() {
+      pendingMergePayload = null;
+      closeModal('mergeConfirmModal');
+    }
+
+    async function confirmStockMerge() {
+      if (!pendingMergePayload) return;
+      const updatePricing = Boolean(document.getElementById('merge-update-pricing')?.checked);
+      const mergePayload = {
+        ...pendingMergePayload,
+        confirm_merge: true,
+        update_pricing: updatePricing
+      };
+      pendingMergePayload = null;
+
+      try {
+        const res = await fetch('/api/inventory/add', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(mergePayload)
+        });
+        const data = await res.json();
+        closeModal('mergeConfirmModal');
+        if (data.success) {
+          closeModal('addModal');
+          clearAddItemForm();
+          showToast(data.message, 'success');
+          await refreshAll();
+          if (data.sku) flashMergedRow(data.sku);
+        } else {
+          showToast(`Merge Rejected: ${data.message}`, 'error');
+          await refreshAll();
+        }
+      } catch (err) {
+        closeModal('mergeConfirmModal');
+        showToast('Network error merging stock', 'error');
       }
     }
 

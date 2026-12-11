@@ -479,6 +479,77 @@ class TestRoleBasedAccessControl(unittest.TestCase):
         logs_data = admin.get("/api/logs").get_json()["logs"]
         self.assertTrue(any("cashier1" in line and "settings" in line and "403 Forbidden" in line for line in logs_data))
 
+    def test_api_catalog_deduplication_merge_and_kpi_sync(self):
+        """Verify Scenario A (name match -> confirmation + merge + audit log + constant TOTAL SKUs) and Scenario B (duplicate SKU blocked + bug logged)."""
+        admin = app.test_client()
+        admin.post("/api/auth/login", json={
+            "username": DEFAULT_DEMO_ADMIN,
+            "password": DEFAULT_DEMO_ADMIN_PW
+        })
+
+        stats_before = admin.get("/api/stats").get_json()["inventory"]
+        inv_before = {i["sku"]: i for i in admin.get("/api/inventory").get_json()["items"]}
+        kb = inv_before["SKU-1002"]
+
+        # Scenario A step 1: submit case-insensitive duplicate name with confirm_merge=False -> HTTP 409 gate
+        res_gate = admin.post("/api/inventory/add", json={
+            "sku": "SKU-9998",
+            "name": "  mechanical rgb keyboard ",
+            "category": "Peripherals",
+            "quantity": 4,
+            "unit_price": 9999.0,
+            "reorder_level": 10,
+            "confirm_merge": False,
+        })
+        self.assertEqual(res_gate.status_code, 409)
+        gate_json = res_gate.get_json()
+        self.assertTrue(gate_json["requires_confirmation"])
+        self.assertEqual(gate_json["existing_item"]["sku"], "SKU-1002")
+
+        # Scenario A step 2: confirm merge without pricing overwrite
+        res_merge = admin.post("/api/inventory/add", json={
+            "sku": "SKU-9998",
+            "name": "  mechanical rgb keyboard ",
+            "category": "Peripherals",
+            "quantity": 4,
+            "unit_price": 9999.0,
+            "reorder_level": 10,
+            "confirm_merge": True,
+            "update_pricing": False,
+        })
+        self.assertEqual(res_merge.status_code, 200)
+        merge_json = res_merge.get_json()
+        self.assertTrue(merge_json["merged"])
+        self.assertEqual(merge_json["sku"], "SKU-1002")
+
+        # Verify KPI totals: TOTAL SKUs unchanged, TOTAL STOCK +4, VALUATION + 4 * original price
+        stats_after = admin.get("/api/stats").get_json()["inventory"]
+        self.assertEqual(stats_after["total_skus"], stats_before["total_skus"])
+        self.assertEqual(stats_after["total_units"], stats_before["total_units"] + 4)
+        self.assertAlmostEqual(
+            stats_after["total_valuation"],
+            stats_before["total_valuation"] + (4 * kb["unit_price"]),
+            places=2,
+        )
+
+        # Verify StockMerge audit event logged in Live Audit Console
+        logs = admin.get("/api/logs").get_json()["logs"]
+        self.assertTrue(any("[StockMerge]" in l and "SKU-1002" in l for l in logs))
+
+        # Scenario B: Different name + duplicate SKU -> blocked + logged in Defect Tracker
+        res_dup_sku = admin.post("/api/inventory/add", json={
+            "sku": "SKU-1002",
+            "name": f"Unique Gadget {uuid.uuid4().hex[:5]}",
+            "category": "Peripherals",
+            "quantity": 3,
+            "unit_price": 500.0,
+            "confirm_merge": False,
+        })
+        self.assertEqual(res_dup_sku.status_code, 400)
+        self.assertIn("Duplicate SKU Code detected", res_dup_sku.get_json()["message"])
+        bugs = admin.get("/api/bugs").get_json()["bugs"]
+        self.assertTrue(any(b["defect_type"] == "DuplicateSKU" and "SKU-1002" in b["description"] for b in bugs))
+
 
 if __name__ == "__main__":
     unittest.main()
